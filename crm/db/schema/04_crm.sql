@@ -810,7 +810,7 @@ CREATE FUNCTION public.crm_lock(p_root uuid) RETURNS void
     LANGUAGE sql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  select pg_advisory_xact_lock(hashtextextended('crm_crm:' || p_root::text, 0));
+  select pg_advisory_xact_lock(hashtextextended('crm_person:' || p_root::text, 0));
 $$;
 
 CREATE FUNCTION public.crm_log_inbound(p_person uuid, p_req jsonb, p_ctx jsonb) RETURNS jsonb

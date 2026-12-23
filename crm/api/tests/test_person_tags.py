@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from app import crm_api, crm_intake, crm_keys, crm_write, db, ratelimit
 from app.config import settings
+from app.crm_lead_tags import normalize_tag
 from app.errors import register_error_handlers
 from tests import crm_fixtures as fx
 from tests.pgrest_harness import PG_BIN, PgCluster, PgRestStub
@@ -639,3 +640,18 @@ def test_two_backfills_at_once_serialise(people: dict[str, str], pg: PgCluster) 
     assert json.loads(out["r"].stdout) == {"inserted": 0, "updated": 0, "deleted": 0}
 
 
+
+
+@pytest.mark.parametrize("tag, allowed", [
+    ("webinar_20261009", True), ("webinar_2026-10-09", True),
+    ("webinar_20261399", False), ("webinar_2026-1009", False), ("event_20261009", False),
+])
+def test_only_a_webinar_date_tag_may_carry_more_than_six_digits(
+        pg: PgCluster, tag: str, allowed: bool) -> None:
+    """The API and the table check agree on the one exception to the digit rule."""
+    assert pg.value(f"select public.crm_lead_tag_ok('{tag}')") == ("t" if allowed else "f")
+    if allowed:
+        assert normalize_tag(tag) == tag
+    else:
+        with pytest.raises(ValueError, match="contact data"):
+            normalize_tag(tag)

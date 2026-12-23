@@ -103,9 +103,9 @@ The server checks who wrote last, the window, the single follow-up, closes, post
 A service message on our initiative (a call confirmation, files, a reminder) is allowed at any hour only when {{OWNER}} ordered it in a message, and only to a buyer or a person who has already written. The CRM cannot check that the order was real: you do. Not for sales, follow-ups or payment reminders.
 
 1. The person is waiting for an answer → answer first (`reply`), then this.
-2. `reserve_contact {person_id, purpose: client_care, owner_ref: <id of the owner's message>, text, …}`. One order covers up to 3 different messages to one person per 24 h, each with its own reserve and finish.
-3. Always `finish_contact`: an unfinished reservation blocks the next one (`CLIENT_CARE_PENDING`).
-4. Refused → do not send. `CLIENT_CARE_OWNER_REF_USED` – this order already went out; `CLIENT_CARE_DUPLICATE_TEXT` – the same text went recently; `CLIENT_CARE_CAP` – stop for today, tell {{OWNER}}.
+2. `reserve_contact {person_id, purpose: client_care, owner_ref: <id of the owner's message>, text, …}`. One order may cover several different messages, each with its own reserve and finish. The cap is per person, across all orders: 3 `client_care` messages per 24 h by default.
+3. Always `finish_contact`: an unfinished reservation blocks the next one (`CLIENT_CARE_PENDING`) until it expires, and keeps its text and its place in the cap until finished `failed`. A late `sent` is accepted.
+4. Refused → do not send. `CLIENT_CARE_DUPLICATE_TEXT` – this text already went to the person (for this order, or recently for another); `CLIENT_CARE_CAP` – stop for today, tell {{OWNER}}.
 
 ## 2. Reading before writing
 

@@ -185,7 +185,7 @@ async def bind_crm_application_tg(*, application_id: str, tg_id: int,
 async def log_crm_application_tg_bind(*, application_id: str, tg_id: int,
                                            tg_username: str | None,
                                            outcome: str) -> None:
-    """Append one bind attempt to the journal .
+    """Append one bind attempt to the journal.
 
     Args:
         application_id: Canonical (dashed) application uuid.
@@ -457,7 +457,7 @@ async def crm_applications_by_tg_ids(tg_ids: list[int]) -> list[dict[str, Any]]:
 # a free-text handle), its people enter through the other sources. An
 # acquisition touch a bot saw (a bot start, a gift, an order bind) – never a
 # tg id typed into a signup form – so a person known only by a touch is
-# archived without CRM_PERSON_READS .
+# archived without CRM_PERSON_READS.
 ACQ_TOUCHES_TABLE = "crm_acq_touches"
 _CRM_PERSON_TG_SOURCES: Final[tuple[tuple[str, dict[str, str], str], ...]] = (
     ("crm_applications", {}, "tg_id"),

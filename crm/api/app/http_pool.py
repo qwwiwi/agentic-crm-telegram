@@ -58,7 +58,7 @@ def _no_cookie_jar() -> http.cookiejar.CookieJar:
 
     NOTE: pass the RAW CookieJar to httpx — wrapping it in ``httpx.Cookies``
     makes httpx COPY the (empty) contents into a fresh default jar and drop
-    the policy .
+    the policy.
     """
     return http.cookiejar.CookieJar(policy=_RejectAllCookies())
 

@@ -94,7 +94,7 @@ crm/check.sh
 
 ![Список людей и карточка](docs/screens/01-list.png)
 
-![Долги: кто ждёт ответа](docs/screens/06-debts-1440.png)
+![Долги: кто ждёт ответа, кому напомнить, что просрочено](docs/screens/06-debts-1440.png)
 
 Ещё: [лента событий](docs/screens/03-timeline.png), [переписка](docs/screens/03b-correspondence.png), [агенты и их метрики](docs/screens/04-agents-1440.png), [на телефоне](docs/screens/05-phone-390.png).
 

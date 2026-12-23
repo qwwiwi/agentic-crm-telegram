@@ -319,7 +319,7 @@ begin
     return public.crm_refusal(409, 'AGENT_RETIRED', 'a retired agent gets no key', null);
   end if;
   -- Key names are global (unique): one issue at a time.
-  perform pg_advisory_xact_lock(hashtextextended('crm_crm:agent_keys', 0));
+  perform pg_advisory_xact_lock(hashtextextended('crm_agent_keys', 0));
   if v_name is null then
     v_name := v_agent.name;
     n := 1;
@@ -973,10 +973,10 @@ CREATE FUNCTION public.crm_agent_name_lock() RETURNS void
     AS $$
 begin
   if current_setting('transaction_isolation') <> 'read committed' then
-    raise exception 'crm_crm: an agent name or a crm:founder key changes under read committed only (isolation %)',
+    raise exception 'crm: an agent name or a crm:founder key changes under read committed only (isolation %)',
       current_setting('transaction_isolation') using errcode = '0A000';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('crm_crm:agent_keys', 0));
+  perform pg_advisory_xact_lock(hashtextextended('crm_agent_keys', 0));
 end
 $$;
 
@@ -1029,7 +1029,7 @@ begin
   if not found then
     return public.crm_refusal(404, 'AGENT_NOT_FOUND', 'no such agent', null);
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('crm_crm:agent_keys', 0));
+  perform pg_advisory_xact_lock(hashtextextended('crm_agent_keys', 0));
   select * into v_key from public.crm_api_keys k
    where k.name = p_key
      and public.crm_agent_owns_key(k.agent_id, k.name, v_agent.id, v_agent.name)
@@ -1077,7 +1077,7 @@ declare
   v_keys text[] := '{}';
   v_key  public.crm_api_keys;
 begin
-  perform pg_advisory_xact_lock(hashtextextended('crm_crm:agent_keys', 0));
+  perform pg_advisory_xact_lock(hashtextextended('crm_agent_keys', 0));
   for v_key in
     with r as (update public.crm_api_keys k set revoked_at = now(), agent_id = p_agent
                 where public.crm_agent_owns_key(k.agent_id, k.name, p_agent, p_agent_name)

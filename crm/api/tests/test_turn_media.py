@@ -378,7 +378,7 @@ def _old_backend_reconcile(pg: PgCluster, *items: dict[str, Any]) -> None:
            f"'{{\"now\": \"{items[-1]['sent_at']}\"}}'::jsonb)")
 
 
-def test_a1_late_voice_archived_before_the_text_is_dropped_when_the_text_arrives(
+def test_late_voice_archived_before_the_text_is_dropped_when_the_text_arrives(
         people: dict[str, str], pg: PgCluster, clock: Any) -> None:
     """The reversed batches: the late voice is archived first, the PATCH
     [text, voice] passes (part 1 not archived: its time cannot be judged), the
@@ -397,7 +397,7 @@ def test_a1_late_voice_archived_before_the_text_is_dropped_when_the_text_arrives
     assert _unlogged(pg) == [MSG_VOICE]
 
 
-def test_a2_backend_without_kinds_cannot_make_a_plain_text_part_two(
+def test_backend_without_kinds_cannot_make_a_plain_text_part_two(
         people: dict[str, str], pg: PgCluster, clock: Any) -> None:
     """The backend rolled back (no media kinds sent): the archived plain
     text is still not part 2 of a voice permit – the kind is the stored row's."""
@@ -410,7 +410,7 @@ def test_a2_backend_without_kinds_cannot_make_a_plain_text_part_two(
     assert _unlogged(pg) == [MSG_VOICE]
 
 
-def test_a2_patch_without_kinds_is_judged_by_the_stored_row(
+def test_patch_without_kinds_is_judged_by_the_stored_row(
         people: dict[str, str], pg: PgCluster, clock: Any,
         monkeypatch: pytest.MonkeyPatch) -> None:
     """The PATCH of a backend that sends no msg_media: the archived plain
@@ -464,7 +464,7 @@ def test_sql_voice_parse_matches_the_backend(pg: PgCluster, text: str,
     assert got == want
 
 
-def test_n1_patch_racing_the_archive_insert_is_not_refused(
+def test_patch_racing_the_archive_insert_is_not_refused(
         people: dict[str, str], pg: PgCluster, clock: Any,
         monkeypatch: pytest.MonkeyPatch) -> None:
     """The backend read the archive before the voice's batch committed (no
@@ -490,7 +490,7 @@ def test_n1_patch_racing_the_archive_insert_is_not_refused(
 
 
 @pytest.mark.parametrize("sent,stored", [(41.3, 41), (41.5, 42), (0.4, 1), (41, 41)])
-def test_n3_fractional_duration_is_accepted_as_whole_seconds(
+def test_fractional_duration_is_accepted_as_whole_seconds(
         people: dict[str, str], pg: PgCluster, clock: Any, sent: float, stored: int) -> None:
     """The agent may pass the ogg duration as is (41.3): accepted, kept
     (audit only) as whole seconds, at least 1."""

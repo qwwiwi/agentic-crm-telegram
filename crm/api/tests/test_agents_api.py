@@ -1069,7 +1069,7 @@ def _fail(event_id: int, key: str) -> Any:
                         headers={**_h(key), "Idempotency-Key": str(uuid.uuid4())})
 
 
-async def test_f1_a_stale_founder_lookup_never_finishes_another_keys_permit(
+async def test_a_stale_founder_lookup_never_finishes_another_keys_permit(
         people: dict[str, str], pg: PgCluster, monkeypatch: pytest.MonkeyPatch) -> None:
     """Regression: worker B cached
     ``agent: false`` for an unlinked crm:contact|crm:founder key «racer»; the

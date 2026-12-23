@@ -21,7 +21,7 @@ begin
   if p_tag !~ '([0-9][^0-9]*){7}' then
     return true;
   end if;
-  v_m := regexp_match(p_tag, E'^mk_([0-9]{4})(-?)([0-9]{2})\\2([0-9]{2})$');
+  v_m := regexp_match(p_tag, E'^webinar_([0-9]{4})(-?)([0-9]{2})\\2([0-9]{2})$');
   if v_m is null then
     return false;
   end if;

@@ -3,7 +3,9 @@ owner's word, named by owner_ref, to a buyer or to anyone who has written to us.
 stands in for the CRM."""
 
 import json
+import re
 import unittest
+from pathlib import Path
 from typing import Any
 
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -18,16 +20,23 @@ from test_get_person import KEY, PID, FakeApi, start_fake
 
 TEXT = "Ссылка на созвон: https://example.invalid/call"
 CARE_PERMIT = {**PERMIT, "rule": "client_care"}
-FINISH = "PATCH /crm/v1/contact-events/5001"
 
-# The five refusals of client_care (backend header): status, code, a phrase the hint must carry.
+REPO = Path(__file__).resolve().parents[3]
+CARE_CODE = re.compile(r"CLIENT_CARE_[A-Z_]+[A-Z]")
+
+# The refusals of client_care the database raises: status, code, a phrase the hint must carry.
 CARE_REFUSALS = (
-    (409, "CLIENT_CARE_NOT_BUYER", "в обход CRM"),
     (409, "CLIENT_CARE_PENDING", "finish_contact"),
-    (409, "CLIENT_CARE_OWNER_REF_USED", "до 3 разных сообщений в сутки"),
     (409, "CLIENT_CARE_DUPLICATE_TEXT", "тот же текст"),
     (429, "CLIENT_CARE_CAP", "скажи владельцу"),
 )
+
+
+def raised_by_the_database() -> set[tuple[int, str]]:
+    """Every (status, code) of a client_care refusal in the SQL that reserves and finishes contacts."""
+    sql = (REPO / "crm/db/schema/05_contacts.sql").read_text(encoding="utf-8")
+    return {(int(status), code) for status, code in
+            re.findall(r"crm_refusal\((\d+),\s*'(CLIENT_CARE_[A-Z_]+)'", sql)}
 
 
 class ClientCareTest(unittest.IsolatedAsyncioTestCase):
@@ -96,7 +105,7 @@ class ClientCareTest(unittest.IsolatedAsyncioTestCase):
     async def test_one_owner_ref_covers_several_different_messages(self) -> None:
         # One order may cover several messages to the same person. The
         # MCP forwards every reserve with the same owner_ref and never blocks the second one itself; the repeat of
-        # the SAME text is the backend's CLIENT_CARE_DUPLICATE_TEXT, not OWNER_REF_USED.
+        # the SAME text is the backend's CLIENT_CARE_DUPLICATE_TEXT.
         args = {"person_id": PID, "purpose": "client_care", "text": TEXT, "owner_ref": "321"}
         self.api.routes[EVENTS] = (201, CARE_PERMIT)
         first = await self.call("reserve_contact", args)
@@ -108,17 +117,6 @@ class ClientCareTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((err["code"], err["status"]), ("CLIENT_CARE_DUPLICATE_TEXT", 409))
         self.assertIs(err["send_allowed"], False)
         self.assertEqual([r["body"]["owner_ref"] for r in self.api.requests], ["321"] * 3)
-
-    async def test_owner_ref_used_hint_speaks_of_up_to_three_different_messages(self) -> None:
-        # The code may still come on a late finish: the hint must not teach the old
-        # «one order = one send» rule, it names the new limit.
-        self.api.routes[EVENTS] = (409, err_body("CLIENT_CARE_OWNER_REF_USED"))
-        err = self.error(await self.call("reserve_contact", {
-            "person_id": PID, "purpose": "client_care", "text": TEXT, "owner_ref": "321",
-        }))
-        self.assertEqual(err["code"], "CLIENT_CARE_OWNER_REF_USED")
-        self.assertIn("до 3 разных сообщений в сутки", err["hint"])
-        self.assertNotIn("уже исполнено", err["hint"])
 
     async def test_evidence_without_a_chat_id_is_refused_before_http(self) -> None:
         # The backend stores the evidence pair on the permit and refuses evidence without a chat id.
@@ -199,21 +197,6 @@ class ClientCareTest(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertEqual((err["code"], err["status"], err["retry_after_s"]), ("CLIENT_CARE_CAP", 429, 7200))
 
-    async def test_late_finish_sent_refusal_surfaces_truthfully(self) -> None:
-        # Backend: PATCH sent of a client_care is refused 409 CLIENT_CARE_OWNER_REF_USED when another permit of the
-        # same owner_ref is already sent; the permit stays as it is and must be closed failed.
-        self.api.routes[FINISH] = (409, err_body("CLIENT_CARE_OWNER_REF_USED"))
-        err = self.error(await self.call("finish_contact", {
-            "contact_event_id": 5001, "state": "sent", "idempotency_key": IDEM,
-        }))
-        self.assertEqual((err["code"], err["status"]), ("CLIENT_CARE_OWNER_REF_USED", 409))
-        self.assertNotIn("send_allowed", err)
-        self.assertIn("finish_contact", err["hint"])
-        self.assertIn("failed", err["hint"])
-        self.assertIn("до 3 разных сообщений в сутки", err["hint"])
-        self.assertEqual(err["idempotency_key"], IDEM)
-        self.assertEqual(len(self.api.requests), 1)
-
     async def test_secret_in_a_client_care_error_is_redacted(self) -> None:
         # The choke point server._result still scrubs every error of the new codes.
         self.api.routes[EVENTS] = (409, err_body("CLIENT_CARE_PENDING", {"echo": KEY}))
@@ -235,28 +218,45 @@ class ClientCareTest(unittest.IsolatedAsyncioTestCase):
         for needle in (
             "client_care", "owner_ref", "оплатил", "уже писал", "лид", "NEVER_WROTE", "поручение владельца",
             "id сообщения владельца", "продажи", "finish_contact", "TOO_SOON",
-            "failed", "Сначала ответь", "CLIENT_CARE_NOT_BUYER", "CLIENT_CARE_PENDING", "CLIENT_CARE_OWNER_REF_USED",
-            "CLIENT_CARE_DUPLICATE_TEXT", "CLIENT_CARE_CAP", "до 3 разных сообщений в сутки",
-            "одно поручение",
+            "failed", "Сначала ответь", "CLIENT_CARE_PENDING", "CLIENT_CARE_DUPLICATE_TEXT", "CLIENT_CARE_CAP",
+            "на все поручения вместе",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
         for plumbing in ("sha256", "PATCH", "POST", "/crm/v1", "HTTP"):
             self.assertNotIn(plumbing, text)
         self.assertIn("client_care", tools["finish_contact"].description or "")
+        self.assertIn("Поздний sent CRM принимает", tools["finish_contact"].description or "")
 
     def test_every_new_code_has_a_hint(self) -> None:
         for _, code, _ in CARE_REFUSALS:
             self.assertIn(code, HINTS)
 
     def test_hints_and_descriptions_keep_to_what_the_backend_checks(self) -> None:
-        # Backend: the owner_ref is used up per person (not globally), the cap is a policy value (default 3),
+        # Backend: the cap is a policy value (default 3) per person across all owner orders,
         # and the server cannot check that the owner really gave the order. The
         # person may be a lead, so the texts speak of a person, not a client.
-        self.assertIn("до 3 разных сообщений в сутки", HINTS["CLIENT_CARE_OWNER_REF_USED"])
+        self.assertIn("на все поручения вместе", HINTS["CLIENT_CARE_CAP"])
+        self.assertIn("на все поручения вместе", CLIENT_CARE_RULES)
         self.assertIn("по умолчанию 3", CLIENT_CARE_RULES)
         self.assertIn("CRM не проверяет", CLIENT_CARE_RULES)
         self.assertIn("этому человеку", CLIENT_CARE_RULES)
+
+    async def test_agent_texts_name_only_refusals_the_database_raises(self) -> None:
+        raised = raised_by_the_database()
+        self.assertEqual(raised, {(status, code) for status, code, _ in CARE_REFUSALS})
+        codes = {code for _, code in raised}
+        server = build_server(lambda: self.config)
+        async with create_connected_server_and_client_session(server) as session:
+            tools = (await session.list_tools()).tools
+        texts = {
+            "hints": " ".join([*HINTS.keys(), *HINTS.values()]),
+            "tools": json.dumps([t.model_dump(mode="json") for t in tools], ensure_ascii=False),
+            "skill": (REPO / "skills/sales-dm/SKILL.md").read_text(encoding="utf-8"),
+        }
+        for where, text in texts.items():
+            with self.subTest(where=where):
+                self.assertEqual(set(CARE_CODE.findall(text)) - codes, set())
 
 
 if __name__ == "__main__":
