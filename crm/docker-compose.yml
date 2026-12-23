@@ -1,0 +1,52 @@
+# The database, a one-time schema install, the API with the screen.
+# Reachable from this machine only: http://127.0.0.1:8000
+# The MCP server is not here: the agent starts it itself (mcp/README.md).
+name: crm
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${CRM_DB_PASSWORD:?set CRM_DB_PASSWORD in crm/.env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during the first start the server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+
+  # Installs the schema into an empty database, then exits; a second run changes nothing.
+  schema:
+    image: postgres:16
+    environment:
+      CRM_DATABASE_URL: postgresql://crm:${CRM_DB_PASSWORD}@db:5432/crm
+    volumes:
+      - ./db:/db:ro
+    command: ["bash", "/db/install.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    env_file: .env
+    environment:
+      CRM_DATABASE_URL: postgresql://crm:${CRM_DB_PASSWORD}@db:5432/crm
+      CRM_UI_DIR: /srv/ui
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      schema:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  db:
