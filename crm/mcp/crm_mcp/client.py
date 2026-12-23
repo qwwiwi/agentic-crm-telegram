@@ -87,29 +87,20 @@ HINTS = {
         "retry_after_s или details.next_allowed_at"
     ),
     # client_care (backend): a service message on the owner's word to a buyer or to anyone
-    # who has written to us. CLIENT_CARE_NOT_BUYER comes only from a backend that allows buyers only.
-    "CLIENT_CARE_NOT_BUYER": (
-        "CRM пока открывает поручение владельца (client_care) только оплатившему, а этот человек не покупал: НЕ отправляй "
-        "и не отправляй в обход CRM (chip без резерва); скажи владельцу, что поручение лиду не прошло в CRM"
-    ),
+    # who has written to us.
     "CLIENT_CARE_PENDING": (
-        "по этому человеку прошлый client_care ещё не закрыт: НЕ отправляй новое (одно поручение – до 3 разных "
-        "сообщений в сутки, но по одному); сначала finish_contact по старому "
+        "по этому человеку прошлый client_care ещё не закрыт: НЕ отправляй новое (сообщения client_care идут по "
+        "одному); сначала finish_contact по старому "
         "(details.unfinished_contact_event_ids): sent – если ушло, failed – если не ушло"
     ),
-    "CLIENT_CARE_OWNER_REF_USED": (
-        "по этому поручению владельца (owner_ref) этому человеку уже ушло или ждёт в резерве то, что CRM не даёт "
-        "повторить: НЕ отправляй. Одно поручение – до 3 разных сообщений в сутки (client_care_per_day), одно и то же "
-        "дважды нельзя. Если отказ пришёл на finish_contact sent: другое касание по этому owner_ref уже sent, этот "
-        "резерв остаётся как есть – закрой его finish_contact failed и скажи владельцу, что сообщение могло уйти дважды"
-    ),
     "CLIENT_CARE_DUPLICATE_TEXT": (
-        "тот же текст этому человеку уже уходил недавно (или ждёт в резерве): НЕ отправляй; перечитай чат, "
+        "тот же текст этому человеку уже уходил (или ждёт в резерве) – по этому же поручению или недавно по другому: "
+        "НЕ отправляй; перечитай чат, "
         "повторять без нужды не надо, нужен другой текст – спроси владельца"
     ),
     "CLIENT_CARE_CAP": (
-        "лимит client_care на этого человека за сутки исчерпан (по умолчанию 3 за 24 часа): НЕ отправляй, на сегодня "
-        "стоп; скажи владельцу, повтор – не раньше retry_after_s или details.next_allowed_at"
+        "лимит client_care на этого человека за сутки исчерпан (по умолчанию 3 за 24 часа на все поручения вместе): "
+        "НЕ отправляй, на сегодня стоп; скажи владельцу, повтор – не раньше retry_after_s или details.next_allowed_at"
     ),
     # Agents in the CRM.
     "PERIOD_TOO_LONG": "период метрик длиннее 90 дней: сузь from / to",

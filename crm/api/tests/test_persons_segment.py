@@ -36,7 +36,7 @@ _BASE = "/crm/v1"
 _READER = "crmkey_test_segment_reader_secret"
 _DAY = "2026-10-{:02d}T10:00:00+00:00"
 # The cast: key → (kind of rows). Ids are derived (fx.parity_id) per key number.
-_N = {"mc": 1, "app": 2, "both": 3, "none": 4, "tut": 5, "s2": 6, "ord3": 7, "m_reg": 8,
+_N = {"web": 1, "app": 2, "both": 3, "none": 4, "addon": 5, "legacy": 6, "ord3": 7, "m_reg": 8,
       "m_app": 9, "mj_root": 10, "mj_child": 11, "jl": 12, "jt": 13, "jo": 14, "jrcv": 15,
       "jrt": 16, "jro": 17, "jx": 18, "jn": 19, "jg": 20, "jv": 21, "jk": 22,
       "jxo": 23, "jvo": 24, "vip": 25}
@@ -82,9 +82,8 @@ def _order(n: int, *, stream: str, wave: str, status: str = "created",
 
 
 def _event(pg: PgCluster, person: str, kind: str, payload: dict[str, Any]) -> None:
-    pg.sql("begin; select set_config('crm_crm.payment_write', '1', true); "
-           "insert into crm_events (person_id, kind, actor, actor_kind, payload) values "
-           f"('{person}', '{kind}', 'test', 'system', '{json.dumps(payload)}'::jsonb); commit;")
+    pg.sql("insert into crm_events (person_id, kind, actor, actor_kind, payload) values "
+           f"('{person}', '{kind}', 'test', 'system', '{json.dumps(payload)}'::jsonb);")
 
 
 @pytest.fixture(scope="module")
@@ -111,7 +110,7 @@ def cast(pg: PgCluster) -> dict[str, str]:
         sql.append(stmt.replace(f"'{_email(f'o{_N[key]}')}'", f"'{_email(key)}'"))
         keys.setdefault(key, ("crm_orders", oid))
 
-    reg("mc")
+    reg("web")
     application("app")
     reg("both")
     application("both")
@@ -119,9 +118,9 @@ def cast(pg: PgCluster) -> dict[str, str]:
                f"('{fx.parity_id(_N['none'], 'a')}', 'Ожидание', '{_email('none')}', "
                f"'waiting', '{_DAY.format(_N['none'])}');")
     keys["none"] = ("crm_waitlist", fx.parity_id(_N["none"], "a"))
-    order("tut", stream="main", wave="addon")
+    order("addon", stream="main", wave="addon")
     order("vip", stream="main", wave="addon", tier="vip")
-    order("s2", stream="legacy", wave="early")
+    order("legacy", stream="legacy", wave="early")
     order("ord3", stream="main", wave="early")
     reg("m_reg")
     application("m_app")
@@ -164,7 +163,7 @@ def cast(pg: PgCluster) -> dict[str, str]:
     _event(pg, roots["jrt"], "payment_received",
            {"source": "link", "link_id": LINK_ADDON})
     _event(pg, roots["jro"], "payment_received",
-           {"source": "order", "order_id": keys["tut"][1]})
+           {"source": "order", "order_id": keys["addon"][1]})
     # No evidence of a main sale in these receipts.
     _event(pg, roots["jx"], "payment_received",
            {"source": "order", "order_id": fx.parity_id(_N["jxo"], "o"), "link_id": None})
@@ -209,7 +208,7 @@ def _keys(cast: dict[str, str], ids: set[str]) -> set[str]:
 
 
 # The roots after the merges (m_app and mj_child are merged away).
-WEBINAR = {"mc", "both", "m_reg", "mj_root", "jl", "jt", "jo", "jrcv", "jrt", "jro",
+WEBINAR = {"web", "both", "m_reg", "mj_root", "jl", "jt", "jo", "jrcv", "jrt", "jro",
                "jx", "jn", "jg", "jv", "jk"}
 MAIN = {"app", "both", "ord3", "m_reg", "mj_root", "jl", "jrcv", "jv", "jk", "jvo"}
 
@@ -231,7 +230,7 @@ def test_segment_main_is_applications_orders_and_main_payment_events(
     # NOT: webinar-only, waitlist, another stream's order, add-on order, add-on link /
     # receipt, another product's link, a receipt with no order and no known link.
     assert got == MAIN
-    for key in ("mc", "none", "s2", "tut", "jt", "jo", "jrt", "jro", "jx", "jn", "jg"):
+    for key in ("web", "none", "legacy", "addon", "jt", "jo", "jrt", "jro", "jx", "jn", "jg"):
         assert cast[key] not in _ids(segment="main"), key
 
 
@@ -246,9 +245,9 @@ def test_a_person_who_applied_and_registered_is_in_both_segments(
 
 def test_a_add_on_only_buyer_is_listed_but_not_in_main(
         stub: PgRestStub, cast: dict[str, str]) -> None:
-    assert cast["tut"] in _ids()
-    assert cast["tut"] not in _ids(segment="main")
-    assert cast["tut"] not in _ids(segment="webinar")
+    assert cast["addon"] in _ids()
+    assert cast["addon"] not in _ids(segment="main")
+    assert cast["addon"] not in _ids(segment="webinar")
 
 
 def test_a_vip_only_buyer_is_listed_but_not_in_main(
@@ -260,15 +259,15 @@ def test_a_vip_only_buyer_is_listed_but_not_in_main(
 
 def test_merged_people_are_one_row_and_events_of_either_id_count(
         stub: PgRestStub, cast: dict[str, str]) -> None:
-    mc = [i["person_id"] for i in _list(segment="webinar")["items"]]
-    s3 = [i["person_id"] for i in _list(segment="main")["items"]]
-    for ids in (mc, s3):
+    web = [i["person_id"] for i in _list(segment="webinar")["items"]]
+    main_ids = [i["person_id"] for i in _list(segment="main")["items"]]
+    for ids in (web, main_ids):
         assert len(ids) == len(set(ids))
         assert cast["m_app"] not in ids and cast["mj_child"] not in ids  # merged away
     # root with the registration + the merged-in application: both segments
-    assert cast["m_reg"] in mc and cast["m_reg"] in s3
+    assert cast["m_reg"] in web and cast["m_reg"] in main_ids
     # root whose merged child holds the registration and the journal link: both
-    assert cast["mj_root"] in mc and cast["mj_root"] in s3
+    assert cast["mj_root"] in web and cast["mj_root"] in main_ids
 
 
 def test_segment_combines_with_other_filters_as_and(
@@ -276,9 +275,9 @@ def test_segment_combines_with_other_filters_as_and(
     # Registrants and applicants are at the stage «form»; a form-less order has none.
     stage = "form"
     in_stage = {i["person_id"] for i in _list()["items"] if i["stage"] == stage}
-    s3 = _ids(segment="main")
-    want = s3 & in_stage
-    assert want and want != s3 and in_stage - s3
+    main_ids = _ids(segment="main")
+    want = main_ids & in_stage
+    assert want and want != main_ids and in_stage - main_ids
     assert _ids(segment="main", stage=stage) == want
     assert _ids(segment="main", q="Заявка app") == {cast["app"]}
     assert _ids(segment="webinar", q="Заявка app") == set()
@@ -333,10 +332,10 @@ def test_facets_count_the_segments_under_the_other_filters(
     # Under another filter the counts follow it (as the stage / status facets).
     stage = "form"
     in_stage = _list(stage=stage)
-    mc = _ids(segment="webinar", stage=stage)
-    s3 = _ids(segment="main", stage=stage)
-    assert in_stage["facets"]["segment"] == {"webinar": len(mc), "main": len(s3)}
-    assert len(s3) < len(_ids(segment="main"))  # the stage filter really narrowed it
+    web = _ids(segment="webinar", stage=stage)
+    main_ids = _ids(segment="main", stage=stage)
+    assert in_stage["facets"]["segment"] == {"webinar": len(web), "main": len(main_ids)}
+    assert len(main_ids) < len(_ids(segment="main"))  # the stage filter really narrowed it
 
 
 def _segment_facet(**params: Any) -> dict[str, int]:
@@ -345,9 +344,9 @@ def _segment_facet(**params: Any) -> dict[str, int]:
 
 def test_segment_facet_is_the_same_whatever_the_segment_filter(
         stub: PgRestStub, cast: dict[str, str]) -> None:
-    # Fixture: webinar only (mc), main only (app, ord3), both, neither (none).
+    # Fixture: webinar only (web), main only (app, ord3), both, neither (none).
     want = {"webinar": len(WEBINAR), "main": len(MAIN)}
-    assert {"mc", "app", "both", "none"} <= set(cast)
+    assert {"web", "app", "both", "none"} <= set(cast)
     assert _segment_facet() == want
     assert _segment_facet(segment="webinar") == want
     assert _segment_facet(segment="main") == want
@@ -356,10 +355,10 @@ def test_segment_facet_is_the_same_whatever_the_segment_filter(
 def test_segment_facet_follows_the_other_filters_but_ignores_the_segment(
         stub: PgRestStub, cast: dict[str, str]) -> None:
     stage = "form"
-    mc = len(_ids(segment="webinar", stage=stage))
-    s3 = len(_ids(segment="main", stage=stage))
-    assert s3 < len(MAIN)  # the stage filter really narrowed it
-    want = {"webinar": mc, "main": s3}
+    web = len(_ids(segment="webinar", stage=stage))
+    main_ids = len(_ids(segment="main", stage=stage))
+    assert main_ids < len(MAIN)  # the stage filter really narrowed it
+    want = {"webinar": web, "main": main_ids}
     for seg in (None, "webinar", "main"):
         params: dict[str, Any] = {"stage": stage}
         if seg:
@@ -405,7 +404,7 @@ def test_main_is_503_when_the_journal_is_unreadable_and_the_rest_still_serves(
     monkeypatch.setattr(db, "crm_payment_journal", down)
     r = client.get(f"{_BASE}/persons", params={"segment": "main"}, headers=_h())
     assert r.status_code == 503 and r.json()["error"]["code"] == "CRM_UNAVAILABLE"
-    assert _keys(cast, _ids(segment="webinar")) >= {"mc", "both"}
+    assert _keys(cast, _ids(segment="webinar")) >= {"web", "both"}
     # The list without a segment still answers (the facet then counts source rows only).
     assert len(_list()["items"]) == len(cast) - 2
     # No segment / webinar stays 200 and the main facet is counted from
@@ -431,11 +430,11 @@ def test_add_on_receipt_of_an_order_out_of_view_does_not_make_main(
     # its receipt (null link) is then no evidence of a main sale.
     monkeypatch.setattr(settings, "crm_team_tg_ids_raw", str(TEAM_TG), raising=False)
     crm_api._SNAPSHOT_CACHE.clear()
-    s3 = _list(segment="main", q="Участник jx")
-    assert s3["total"] == 0 and s3["items"] == []
-    assert s3["facets"]["segment"] == {"webinar": 1, "main": 0}
-    mc = _list(segment="webinar", q="Участник jx")
-    assert [i["person_id"] for i in mc["items"]] == [cast["jx"]]
+    main_ids = _list(segment="main", q="Участник jx")
+    assert main_ids["total"] == 0 and main_ids["items"] == []
+    assert main_ids["facets"]["segment"] == {"webinar": 1, "main": 0}
+    web = _list(segment="webinar", q="Участник jx")
+    assert [i["person_id"] for i in web["items"]] == [cast["jx"]]
     assert _list(q="Участник jx")["facets"]["segment"] == {"webinar": 1, "main": 0}
 
 
@@ -458,7 +457,7 @@ def test_receipt_of_a_main_order_or_an_issued_main_link_is_main(
     # The rule itself, no other evidence in the way: order id present → only the order
     # decides; no order id → only a known issued link decides (None is never a key).
     order = {"main-main": {"stream": "main", "tier": "group", "wave": "early"},
-             "main-tut": {"stream": "main", "tier": "group", "wave": "addon"}}
+             "main-addon": {"stream": "main", "tier": "group", "wave": "addon"}}
     issued = {"person_id": "p0", "kind": "payment_link_issued",
               "payload": {"product": "main", "wave": "early", "link_id": "L1"}}
 
@@ -468,7 +467,7 @@ def test_receipt_of_a_main_order_or_an_issued_main_link_is_main(
             [*extra, ev], {k: dict(v) for k, v in order.items()}, lambda p: p)
 
     assert hit({"order_id": "main-main"})
-    assert not hit({"order_id": "main-tut", "link_id": "L1"}, issued)
+    assert not hit({"order_id": "main-addon", "link_id": "L1"}, issued)
     assert not hit({"order_id": "gone", "link_id": "L1"}, issued)
     assert hit({"link_id": "L1"}, issued)
     assert not hit({"link_id": None})

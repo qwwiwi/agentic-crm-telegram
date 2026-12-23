@@ -1418,7 +1418,7 @@ def test_fix8_unlogged_beyond_500_are_all_listed(people: dict[str, str], pg: PgC
     assert [k for k, _ in seen][0] == "reply"  # rank order across kinds kept
 
 
-def test_flag_off_debts_and_model_are_the_f2_ones(people: dict[str, str],
+def test_flag_off_debts_and_model_are_the_read_only_ones(people: dict[str, str],
                                                        monkeypatch: pytest.MonkeyPatch) -> None:
     """CRM_CONTACTS off – no new keys, unlogged_outbound unknown (400)."""
     monkeypatch.setattr(settings, "crm_contacts", False)
@@ -1922,7 +1922,7 @@ def _overflow_tie(pg: PgCluster, people: dict[str, str]) -> None:
     _note(fx.TG_ANNA, False, at, last_lead_msg_id=10 + cap - 1)
 
 
-def test_b1_overflow_tie_reply_is_not_refused(people: dict[str, str], pg: PgCluster,
+def test_overflow_tie_reply_is_not_refused(people: dict[str, str], pg: PgCluster,
                                               clock: Any) -> None:
     """The anti-spam verdict (``_latest_inbound_facts``): the «ок» is not proven the
     latest message – a reply to Boris's question passes at 23:05 MSK."""
@@ -1932,7 +1932,7 @@ def test_b1_overflow_tie_reply_is_not_refused(people: dict[str, str], pg: PgClus
     assert r.status_code == 201 and r.json()["rule"] == "reply", r.text
 
 
-def test_b1_overflow_tie_card_owes_a_reply(people: dict[str, str], pg: PgCluster) -> None:
+def test_overflow_tie_card_owes_a_reply(people: dict[str, str], pg: PgCluster) -> None:
     """The card's reply debt: the watcher's «ок» does not hide the question."""
     _overflow_tie(pg, people)
     card = client.get(f"{_BASE}/persons/{people['anna']}", headers=_h(idem=None))
@@ -1941,7 +1941,7 @@ def test_b1_overflow_tie_card_owes_a_reply(people: dict[str, str], pg: PgCluster
     assert (debt["owes_reply"], debt["watcher_says_no_reply"]) == (True, False), debt
 
 
-def test_b1_overflow_tie_debts_snapshot_owes_a_reply(people: dict[str, str], pg: PgCluster,
+def test_overflow_tie_debts_snapshot_owes_a_reply(people: dict[str, str], pg: PgCluster,
                                                      monkeypatch: pytest.MonkeyPatch) -> None:
     """The /debts snapshot (``_snap_person``): the same – no «watcher says no reply»."""
     _overflow_tie(pg, people)
@@ -2193,7 +2193,7 @@ def _legacy_press(pg: PgCluster, pid: str, app: str, status: str, reason: str) -
 
 def test_debts_status_drift_unstamped_write_after_a_legacy_mirror(
         people: dict[str, str], pg: PgCluster) -> None:
-    """: the state went to the OLDER application (legacy path),
+    """The state went to the OLDER application (legacy path),
     then the primary one changed postponed → no_response in psql WITHOUT a stamp:
     its old stamp is before the state's decision, so the timestamps alone call it
     «not written since». The write provenance sees the write."""
@@ -2214,7 +2214,7 @@ def test_debts_status_drift_unstamped_write_after_a_legacy_mirror(
 
 def test_debts_status_drift_unstamped_clear_keeping_the_reopen_stamp(
         people: dict[str, str], pg: PgCluster) -> None:
-    """: an open application is stamped by lead_status_reopened_at;
+    """An open application is stamped by lead_status_reopened_at;
     the primary one cleared in psql with that old stamp left in place looks
     untouched to the timestamps (the stamp is older than the state's decision)."""
     pid = people["anna"]
@@ -2293,7 +2293,7 @@ def _reopen_evidence(pg: PgCluster, tg: int) -> None:
 
 def test_status_provenance_marks_the_auto_reopen_by_application_as_rpc(
         people: dict[str, str], pg: PgCluster) -> None:
-    """: crm_inbound reopening a closed application is a status
+    """crm_inbound reopening a closed application is a status
     RPC write: ``rpc``, no drift."""
     pg.sql(f"select crm_backfill({fx.FOUNDER})")
     _reopen_evidence(pg, fx.TG_BORIS)
@@ -2307,7 +2307,7 @@ def test_status_provenance_marks_the_auto_reopen_by_application_as_rpc(
 
 def test_status_provenance_marks_the_auto_reopen_by_telegram_id_as_rpc(
         people: dict[str, str], pg: PgCluster) -> None:
-    """: crm_inbound_tg is a status RPC write too."""
+    """crm_inbound_tg is a status RPC write too."""
     pg.sql(f"select crm_backfill({fx.FOUNDER})")
     _reopen_evidence(pg, fx.TG_IRA)
     out = _q(pg, f"select crm_inbound_tg(jsonb_build_array({fx.TG_IRA}), "
@@ -3031,6 +3031,29 @@ def test_client_care_cap_is_not_bypassed_by_expiry(people: dict[str, str], pg: P
         assert _patch(ev, state="sent").status_code == 200
     assert pg.value("select count(*) from crm_contact_permits "
                     "where rule = 'client_care' and state in ('sent', 'confirmed')") == "3"
+
+
+def test_client_care_cap_counts_every_order_and_a_late_sent_is_accepted(
+        people: dict[str, str], pg: PgCluster, clock: Any) -> None:
+    """What the MCP texts and the sales skill promise: a late PATCH sent passes
+    even when the same order has another send, and the cap is the person's, not
+    the order's."""
+    pid = people["gleb"]
+    clock(_NIGHT)
+    first = _care(pid, channel="other", owner_ref="1", text="care 1")
+    assert first.status_code == 201, first.text
+    clock("2026-11-07T20:11:00+00:00")
+    second = _care(pid, channel="other", owner_ref="1", text="care 2")
+    assert second.status_code == 201, second.text
+    assert _patch(second.json()["contact_event_id"], state="sent").status_code == 200
+    late = _patch(first.json()["contact_event_id"], state="sent")
+    assert late.status_code == 200, late.text
+    assert _sent_of(pg, "1") == "2"
+    third = _care(pid, channel="other", owner_ref="2", text="care 3")
+    assert third.status_code == 201, third.text
+    assert _patch(third.json()["contact_event_id"], state="sent").status_code == 200
+    r = _care(pid, channel="other", owner_ref="3", text="care 4")
+    assert r.status_code == 429 and _code(r) == "CLIENT_CARE_CAP", r.text
 
 
 def test_client_care_failed_reservation_allows_a_retry(people: dict[str, str],

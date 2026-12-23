@@ -486,7 +486,7 @@ def test_bot_only_person_is_not_a_lead(people: dict[str, Any]) -> None:
     assert egor["status"]["value"] == "open"
     assert egor["identity"]["telegram"][0]["username"] == "egor_only"
     # The bot user's tg is a people-layer identity the archive guard admits, but
-    # nothing is archived there : unknown, never «no debt» as a fact.
+    # nothing is archived there: unknown, never «no debt» as a fact.
     assert egor["reply_debt"]["coverage"] == "unknown"
 
 
@@ -1013,7 +1013,7 @@ def _debt(out: dict[str, Any], kind: str, pid: str) -> dict[str, Any] | None:
 
 # ── F2 security ───────────────────────────────────────────────────────────────
 
-def test_f2_flag_off_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_flag_off_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "crm_api", False)
     real = TestClient(main.app)
     for path in (*_F2_ROUTES, "/persons?stage=x{"):
@@ -1022,7 +1022,7 @@ def test_f2_flag_off_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
         assert r.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_f2_routes_need_a_read_key() -> None:
+def test_routes_need_a_read_key() -> None:
     for path in _F2_ROUTES:
         for headers in ({}, _h("wrong"), {"Authorization": _SECRET}):
             r = client.get(_BASE + path, headers=headers)
@@ -1033,7 +1033,7 @@ def test_f2_routes_need_a_read_key() -> None:
         assert r.status_code == 403 and r.json()["error"]["code"] == "FORBIDDEN_SCOPE", path
 
 
-def test_f2_rate_limit_is_the_keys_bucket(crowd: dict[str, Any],
+def test_rate_limit_is_the_keys_bucket(crowd: dict[str, Any],
                                           monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PUBLIC_RL_ENABLED", "true")
     ratelimit._rl_hits.clear()
@@ -1045,7 +1045,7 @@ def test_f2_rate_limit_is_the_keys_bucket(crowd: dict[str, Any],
     assert client.get(_BASE + _F2_ROUTES[0], headers=_h(_SECRET_OTHER)).status_code == 200
 
 
-def test_f2_validation_errors_never_echo_the_input(crowd: dict[str, Any]) -> None:
+def test_validation_errors_never_echo_the_input(crowd: dict[str, Any]) -> None:
     mail = "abc.secret@example.com"
     pid = crowd["anna"]
     cases: list[tuple[str, dict[str, str]]] = [
@@ -1074,7 +1074,7 @@ def test_f2_validation_errors_never_echo_the_input(crowd: dict[str, Any]) -> Non
         assert r.headers["cache-control"] == "no-store"
 
 
-def test_f2_bad_cursor(crowd: dict[str, Any]) -> None:
+def test_bad_cursor(crowd: dict[str, Any]) -> None:
     other = crm_api._encode_cursor({"s": "persons:created", "v": 1.0, "p": "x"})
     cases: list[tuple[str, dict[str, str]]] = [
         ("/persons", {"cursor": "!!!"}),
@@ -1096,7 +1096,7 @@ def test_f2_bad_cursor(crowd: dict[str, Any]) -> None:
         assert r.status_code == 400 and r.json()["error"]["code"] == "BAD_CURSOR", (path, r.text)
 
 
-def test_f2_access_log_labels_carry_no_id_or_query() -> None:
+def test_access_log_labels_carry_no_id_or_query() -> None:
     pid = str(uuid.uuid4())
     assert crm_api.access_label("/crm/v1/persons?q=anna%40x.ru&stage=new") == \
         "/crm/v1/persons"
@@ -1108,7 +1108,7 @@ def test_f2_access_log_labels_carry_no_id_or_query() -> None:
         assert crm_api.access_label(f"/crm/v1/{route}?kinds=reply") == f"/crm/v1/{route}"
 
 
-def test_f2_audit_log_has_the_route_template_only(
+def test_audit_log_has_the_route_template_only(
         crowd: dict[str, Any], caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, logger="app.crm_api"):
         _get("/persons", q="Анна", stage="awaiting,new")

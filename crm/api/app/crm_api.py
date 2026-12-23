@@ -96,7 +96,7 @@ BOT_USERS = "crm_bot_users"
 DM_MESSAGES = "crm_dm_messages"
 WAITLIST = "crm_waitlist"
 # acquisition touches (a bot start, a gift claim, an order bind, a form signup) –
-# a lead source of the list (written by app.crm_intake).
+# a lead source of the list (written by app.crm_forms).
 ACQ_TOUCHES = "crm_acq_touches"
 # The CRM-only stage of a person who only registered (a touch) and has neither
 # written nor paid: computed on read, shown grey (``cold``) and dropped by itself
@@ -2868,10 +2868,10 @@ EVENT_TIMELINE: dict[str, tuple[str, str]] = {
     "primary_contact_set": ("profile", "primary_contact_set"),
 }
 # Journal kinds left out of the timeline with CRM_PAYMENT_LINKS off: the
-# events of an external payment job (F6).
+# payment events.
 JOURNAL_HIDDEN: tuple[str, ...] = ("payment_link_issued", "payment_received",
                                    "payment_adjusted")
-# F6 (CRM_PAYMENT_LINKS on): the payment journal in the timeline as «payment»
+# CRM_PAYMENT_LINKS on: the payment journal in the timeline as «payment»
 # (a CRM link issued, a payment received, a refund / reversal) and the moved due
 # date of a rest promise as «promise». An event that repeats a fact the timeline
 # already shows is left out (_repeats_a_fact).

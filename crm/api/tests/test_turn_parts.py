@@ -215,7 +215,7 @@ def test_any_founder_message_within_two_minutes_is_claimed_as_part_two(
             "text": "Ок, жду ответа", "sent_at": AT_VOICE}
     _archive(pg, _text_item(), hand)
     p = _permit(pg)
-    # Kept for a permit WITHOUT media ; with declared media
+    # Kept for a permit WITHOUT media; with declared media
     # only the voice is part 2 (test_turn_media).
     assert p["msg_ids"] == [MSG_TEXT, MSG_VOICE]
     assert _unlogged(pg) == []

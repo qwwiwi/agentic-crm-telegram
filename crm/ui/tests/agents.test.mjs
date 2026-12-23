@@ -118,12 +118,14 @@ test('whole CRM prefix 404 reports feature-off to the page', async () => {
 
 // End-to-end controller/render assertions against the actual backend envelopes.
 test('backend card envelope renders nested assignment and registry log without invented people', async () => {
-  const ctl = createAgents({ get: async path => path.includes('/actions?') ? [] : structuredClone(backend.card) });
+  const card = structuredClone(backend.card);
+  card.log[0].payload.note = 'PRIVATE_BODY'; // only allowlisted log fields may reach the markup
+  const ctl = createAgents({ get: async path => path.includes('/actions?') ? [] : card });
   await ctl.select('test');
   assert.equal(ctl.state.cardPhase, 'ready');
   const html = agentsHtml(ctl.state);
   for (const text of ['sales', 'abc1234', 'rules/sales.md', 'operator-19']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /operator-20|data-crm-person|PLACEHOLDER/);
+  assert.doesNotMatch(html, /operator-20|data-crm-person|PRIVATE_BODY/);
 });
 test('backend metrics joins agent identity and renders debts, founder and excluded total', async () => {
   const ctl = createAgents({ get: async path => structuredClone(path.includes('agents:metrics') ? backend.metrics : backend.registry) });
@@ -134,7 +136,7 @@ test('backend metrics joins agent identity and renders debts, founder and exclud
   assert.match(html, /Просроченные обещания<\/dt><dd>9/);
   assert.match(html, /Исключено системных строк: 12/);
   assert.equal((html.match(/<h3>владелец<\/h3>/g) || []).length, 1);
-  assert.doesNotMatch(html, /PLACEHOLDER|undefined/);
+  assert.doesNotMatch(html, /data-agent-name="founder"|undefined|NaN/); // the owner is a baseline, not an agent
 });
 test('backend skill grouping preserves two versions and one founder without synthetic duplicate', async () => {
   const ctl = createAgents({ get: async path => structuredClone(path.includes('agents:metrics') ? backend.groupedMetrics : backend.registry) });

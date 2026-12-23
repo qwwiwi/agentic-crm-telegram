@@ -311,7 +311,7 @@ def test_typed_email_never_joins_a_telegram_person(db: PgCluster) -> None:
 
 
 def test_email_correction_leaves_the_old_email_person(db: PgCluster) -> None:
-    # , decided from scratch: a row whose address changed must not
+    # Decided from scratch: a row whose address changed must not
     # stay with the person of its old address through its own old link.
     _enable(db)
     a = _mk_web(db, "old@example.com")
@@ -664,7 +664,7 @@ def _two_people(db: PgCluster) -> tuple[str, str, dict[str, str]]:
     return _tg_owner(db, 5001), _person(db, "crm_waitlist", wl), rows
 
 
-def test_p1b_merge_moves_links_and_owners_and_journals_both_sides(db: PgCluster) -> None:
+def test_merge_moves_links_and_owners_and_journals_both_sides(db: PgCluster) -> None:
     tg_p, mail_p, rows = _two_people(db)
     before_w, before_l = _links_of(db, tg_p), _links_of(db, mail_p)
     res = _merge(db, tg_p, mail_p)
@@ -688,7 +688,7 @@ def test_p1b_merge_moves_links_and_owners_and_journals_both_sides(db: PgCluster)
                      "where reason = 'merge';") == "2"
 
 
-def test_p1b_linker_after_merge_changes_nothing_and_unmerge_is_exact(db: PgCluster) -> None:
+def test_linker_after_merge_changes_nothing_and_unmerge_is_exact(db: PgCluster) -> None:
     # The merge moves a via_application order too: its fingerprint must not
     # depend on the person, or the next pass would make the merge irreversible.
     tg_p, mail_p, rows = _two_people(db)
@@ -720,7 +720,7 @@ def test_p1b_linker_after_merge_changes_nothing_and_unmerge_is_exact(db: PgClust
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_unmerge_refused_when_a_moved_link_changed(db: PgCluster) -> None:
+def test_unmerge_refused_when_a_moved_link_changed(db: PgCluster) -> None:
     tg_p, mail_p, rows = _two_people(db)
     m = _merge(db, tg_p, mail_p)
     # The waitlist row's address is corrected after the merge.
@@ -739,7 +739,7 @@ def test_p1b_unmerge_refused_when_a_moved_link_changed(db: PgCluster) -> None:
         == "merged"
 
 
-def test_p1b_unmerge_keeps_links_the_winner_got_after_the_merge(db: PgCluster) -> None:
+def test_unmerge_keeps_links_the_winner_got_after_the_merge(db: PgCluster) -> None:
     tg_p, mail_p, _rows = _two_people(db)
     m = _merge(db, tg_p, mail_p)
     mk = _mk_tg(db, 5001)
@@ -751,7 +751,7 @@ def test_p1b_unmerge_keeps_links_the_winner_got_after_the_merge(db: PgCluster) -
     assert _person(db, "crm_registrations", mk) == tg_p
 
 
-def test_p1b_merge_refusals(db: PgCluster) -> None:
+def test_merge_refusals(db: PgCluster) -> None:
     tg_p, mail_p, _rows = _two_people(db)
     assert _merge(db, tg_p, tg_p)["reasons"] == [{"code": "same_person"}]
     ghost = str(uuid.uuid4())
@@ -763,7 +763,7 @@ def test_p1b_merge_refusals(db: PgCluster) -> None:
     assert _psql(db, "select count(*) from public.crm_person_merges;") == "1"
 
 
-def test_p1b_two_telegram_people_only_by_hand(db: PgCluster) -> None:
+def test_two_telegram_people_only_by_hand(db: PgCluster) -> None:
     _enable(db)
     _bot(db, 5101)
     _bot(db, 5102)
@@ -778,7 +778,7 @@ def test_p1b_two_telegram_people_only_by_hand(db: PgCluster) -> None:
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_pin_and_unpin(db: PgCluster) -> None:
+def test_pin_and_unpin(db: PgCluster) -> None:
     tg_p, mail_p, rows = _two_people(db)
     res = _rpc(db, f"public.crm_link_pin('crm_waitlist', '{rows['wl']}', '{tg_p}', 'owner:1')")
     assert res["status"] == "pinned" and res["old_person"] == mail_p
@@ -813,7 +813,7 @@ def _shared_conflict(db: PgCluster) -> tuple[str, list[str]]:
     return cid, sorted([_tg_owner(db, 5201), _tg_owner(db, 5202)])
 
 
-def test_p1b_kept_apart_stays_closed_until_a_new_claimant(db: PgCluster) -> None:
+def test_kept_apart_stays_closed_until_a_new_claimant(db: PgCluster) -> None:
     cid, people = _shared_conflict(db)
     res = _rpc(db, f"public.crm_conflict_resolve({cid}, 'kept_apart', null, 'owner:1')")
     assert res["status"] == "kept_apart" and res["pairs"] == 1
@@ -841,7 +841,7 @@ def test_p1b_kept_apart_stays_closed_until_a_new_claimant(db: PgCluster) -> None
                                      "resolved_at": review[0]["earlier"][0]["resolved_at"]}]
 
 
-def test_p1b_dismissed_candidate_reopens_only_for_a_new_person(db: PgCluster) -> None:
+def test_dismissed_candidate_reopens_only_for_a_new_person(db: PgCluster) -> None:
     _enable(db)
     app = _app(db, "cand@example.com", tg=5301)
     _waitlist(db, "cand@example.com")
@@ -858,7 +858,7 @@ def test_p1b_dismissed_candidate_reopens_only_for_a_new_person(db: PgCluster) ->
     assert _person(db, "crm_applications", app)
 
 
-def test_p1b_conflict_resolved_by_merge(db: PgCluster) -> None:
+def test_conflict_resolved_by_merge(db: PgCluster) -> None:
     cid, people = _shared_conflict(db)
     bad = _rpc(db, f"public.crm_conflict_resolve({cid}, 'merged', '{uuid.uuid4()}', 'owner:1')")
     assert bad["reasons"] == [{"code": "winner_not_claimant"}]
@@ -871,7 +871,7 @@ def test_p1b_conflict_resolved_by_merge(db: PgCluster) -> None:
     assert again["reasons"] == [{"code": "not_open", "conflict_status": "merged"}]
 
 
-def test_p1b_gc_deletes_only_unreferenced_people(db: PgCluster) -> None:
+def test_gc_deletes_only_unreferenced_people(db: PgCluster) -> None:
     _enable(db)
     # (1) a row whose source is gone; (2) conflict claimants; (3) merge sides.
     gone = _waitlist(db, "gone@example.com")
@@ -926,7 +926,7 @@ def test_source_rows_never_change(db: PgCluster) -> None:
     assert _sources_md5(db) == before
 
 
-def test_p1b_manual_rpc_waits_for_the_mutex_then_gives_up(db: PgCluster) -> None:
+def test_manual_rpc_waits_for_the_mutex_then_gives_up(db: PgCluster) -> None:
     tg_p, mail_p, _rows = _two_people(db)
     holder = subprocess.Popen(
         [str(PG_BIN / "psql"), "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", db.socket_dir,
@@ -955,7 +955,7 @@ def test_p1b_manual_rpc_waits_for_the_mutex_then_gives_up(db: PgCluster) -> None
     assert _merge(db, tg_p, mail_p)["status"] == "merged"
 
 
-def test_p1b_incremental_pass_catches_edits_without_updated_at(db: PgCluster) -> None:
+def test_incremental_pass_catches_edits_without_updated_at(db: PgCluster) -> None:
     # crm_applications / crm_waitlist have no updated_at: an e-mail
     # fix leaves activity_at as it was. The incremental pass still sees it
     # (its observation no longer matches the source), and the rows sharing the
@@ -984,7 +984,7 @@ def test_p1b_incremental_pass_catches_edits_without_updated_at(db: PgCluster) ->
     assert _batch(db, full=False)["scanned"] == 0
 
 
-def test_p1b_batch_reads_the_sources_once(db: PgCluster) -> None:
+def test_batch_reads_the_sources_once(db: PgCluster) -> None:
     _seed_all_sources(db)
     _enable(db)
     for full in ("true", "false"):
@@ -996,7 +996,7 @@ def test_p1b_batch_reads_the_sources_once(db: PgCluster) -> None:
         db.close()  # the counter is the session's: the next pass needs a new one
 
 
-def test_p1b_read_api(db: PgCluster) -> None:
+def test_read_api(db: PgCluster) -> None:
     tg_p, mail_p, rows = _two_people(db)
     card = _rpc(db, f"public.crm_person_card('{tg_p}')")
     assert card["person_id"] == tg_p and card["merged"] is False
@@ -1022,7 +1022,7 @@ def test_p1b_read_api(db: PgCluster) -> None:
     assert health["people"] >= 1 and health["last_full_at"]
 
 
-def test_p1b_unmerge_hands_rows_decided_during_the_merge_back_to_the_linker(db: PgCluster) -> None:
+def test_unmerge_hands_rows_decided_during_the_merge_back_to_the_linker(db: PgCluster) -> None:
     # An order bound (via its application) while the loser was
     # merged lands on the winner; after the unmerge its application is the
     # loser's again, and the next INCREMENTAL pass must move the order too.
@@ -1044,7 +1044,7 @@ def test_p1b_unmerge_hands_rows_decided_during_the_merge_back_to_the_linker(db: 
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_basis_upgrade_does_not_block_unmerge(db: PgCluster) -> None:
+def test_basis_upgrade_does_not_block_unmerge(db: PgCluster) -> None:
     _enable(db)
     _gift(db, tg=5701)
     _bot(db, 5702)
@@ -1059,7 +1059,7 @@ def test_p1b_basis_upgrade_does_not_block_unmerge(db: PgCluster) -> None:
     assert _tg_owner(db, 5701) == l_p
 
 
-def test_p1b_unpinned_row_only_keeps_its_person(db: PgCluster) -> None:
+def test_unpinned_row_only_keeps_its_person(db: PgCluster) -> None:
     _enable(db)
     order = _order(db, "payer@example.com")
     wl = _waitlist(db, "keep@example.com")
@@ -1076,7 +1076,7 @@ def test_p1b_unpinned_row_only_keeps_its_person(db: PgCluster) -> None:
 # ── ─────────────────────────────────────────
 
 
-def test_p1b_after_merge_a_new_typed_email_row_never_joins_the_tg_person(db: PgCluster) -> None:
+def test_after_merge_a_new_typed_email_row_never_joins_the_tg_person(db: PgCluster) -> None:
     # Invariant: «email_person ⇒ the person has no tg ownership». The merged
     # rows keep their rule, but a tg person is never the email_person candidate
     # of ANOTHER row: a new row with the address gets its own person + candidate.
@@ -1098,7 +1098,7 @@ def test_p1b_after_merge_a_new_typed_email_row_never_joins_the_tg_person(db: PgC
     assert _unmerge(db, m["merge_id"])["status"] == "undone"
 
 
-def test_p1b_merge_into_an_email_only_winner_attracts_no_typed_email(db: PgCluster) -> None:
+def test_merge_into_an_email_only_winner_attracts_no_typed_email(db: PgCluster) -> None:
     # The same with the tg person as the LOSER: the e-mail-only winner now owns
     # a tg, its own rows stay, a new row with the address does not join it.
     tg_p, mail_p, rows = _two_people(db)
@@ -1112,7 +1112,7 @@ def test_p1b_merge_into_an_email_only_winner_attracts_no_typed_email(db: PgClust
     assert _unmerge(db, m["merge_id"])["status"] == "undone"
 
 
-def test_p1b_unpin_from_a_tg_person_never_leaves_an_email_person_on_it(db: PgCluster) -> None:
+def test_unpin_from_a_tg_person_never_leaves_an_email_person_on_it(db: PgCluster) -> None:
     _enable(db)
     _bot(db, 5901)
     wl = _waitlist(db, "solo@example.com")
@@ -1136,7 +1136,7 @@ def test_p1b_unpin_from_a_tg_person_never_leaves_an_email_person_on_it(db: PgClu
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_unmerge_after_pin_and_unpin_restores_the_journaled_rule(db: PgCluster) -> None:
+def test_unmerge_after_pin_and_unpin_restores_the_journaled_rule(db: PgCluster) -> None:
     # merge → pin → unpin → unmerge, no linker pass between: the returned link
     # carries the journaled rule (its fingerprint was computed with it).
     tg_p, mail_p, rows = _two_people(db)
@@ -1151,7 +1151,7 @@ def test_p1b_unmerge_after_pin_and_unpin_restores_the_journaled_rule(db: PgClust
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_moved_tg_that_comes_back_returns_to_the_merged_root(db: PgCluster) -> None:
+def test_moved_tg_that_comes_back_returns_to_the_merged_root(db: PgCluster) -> None:
     # Merge keeps the basis of a moved tg ownership (it may still be retracted);
     # when that tg comes back, the merge in force still holds: the merged root.
     _enable(db)
@@ -1177,7 +1177,7 @@ def test_p1b_moved_tg_that_comes_back_returns_to_the_merged_root(db: PgCluster) 
     assert _changes(_batch(db)) == {}
 
 
-def test_p1b_merge_of_a_kept_apart_pair_reports_the_prior_decision(db: PgCluster) -> None:
+def test_merge_of_a_kept_apart_pair_reports_the_prior_decision(db: PgCluster) -> None:
     cid, (a, b) = _shared_conflict(db)
     _rpc(db, f"public.crm_conflict_resolve({cid}, 'kept_apart', null, 'owner:1')")
     res = _merge(db, a, b)
@@ -1193,7 +1193,7 @@ def test_p1b_merge_of_a_kept_apart_pair_reports_the_prior_decision(db: PgCluster
     assert res["status"] == "merged" and res["prior_decision"] is None
 
 
-def test_p1b_tg_leaving_a_merged_person_frees_it_in_the_same_full_pass(db: PgCluster) -> None:
+def test_tg_leaving_a_merged_person_frees_it_in_the_same_full_pass(db: PgCluster) -> None:
     # J looks at LIVE tg ownership – the same
     # test the full pass uses to drop an owner after both phases. Else pass 1
     # still sees the dead owner in phase 2 and pass 2 over unchanged data moves
@@ -1229,7 +1229,7 @@ def _link_snapshot(db: PgCluster) -> str:
                      " from public.crm_person_owners o) s;")
 
 
-def test_p1b_cleared_tg_of_a_later_row_is_retracted_before_any_decision(db: PgCluster) -> None:
+def test_cleared_tg_of_a_later_row_is_retracted_before_any_decision(db: PgCluster) -> None:
     # W (waitlist, E) got the gift G (tg + F) by a merge; the tg-less B with E
     # is decided before G (prio 2 < 5). G's tg cleared: the full pass retracts
     # G's stale tg observation BEFORE deciding B, so B already sees W free of a
@@ -1258,7 +1258,7 @@ def test_p1b_cleared_tg_of_a_later_row_is_retracted_before_any_decision(db: PgCl
 _P3_FUNCS = ("crm_link_roots(jsonb)", "crm_people_tg_ids(jsonb)")
 
 
-def test_p3_roots_and_tg_ids_follow_merges(db: PgCluster) -> None:
+def test_roots_and_tg_ids_follow_merges(db: PgCluster) -> None:
     tg_p, mail_p, rows = _two_people(db)
     late = _app(db, "late@example.com", tg=5009)  # never linked (no pass after it)
     keys = json.dumps({"crm_applications": [rows["app"], late],
@@ -1298,7 +1298,7 @@ def _hand_person(db: PgCluster, merged_into: str | None = None, tg: int | None =
     return pid
 
 
-def test_p3_tg_ids_resolve_merged_people_set_based(db: PgCluster) -> None:
+def test_tg_ids_resolve_merged_people_set_based(db: PgCluster) -> None:
     # crm_people_tg_ids called crm_person_root once per merged
     # person of the whole layer for every requested person (O(merged x requested)).
     # Same answers, nested merges included, with crm_person_root at most once per

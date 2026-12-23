@@ -11,7 +11,7 @@ export function sessionGuard() {
   return () => g === session;
 }
 
-// A request stopped by its AbortSignal (a superseded render, the 20 s cap, another lead card opened).
+// A request stopped by its AbortSignal (a superseded render, the 15 s cap, another lead card opened).
 export function isAbortError(e) {
   return Boolean(e) && e.name === "AbortError";
 }

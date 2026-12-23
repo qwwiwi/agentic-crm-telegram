@@ -13,7 +13,7 @@ A tag is a short label, never contact data: lower-cased, whitespace collapsed,
 letters / digits / ``_ - . +`` / space, at most ``TAG_MAX`` chars, no ``@`` and
 fewer than 7 digits (an e-mail or a phone is rejected; the table checks the same,
 ``crm_lead_tag_ok``). One exception to the digit rule: a webinar source
-tag ``mk_YYYYMMDD`` / ``mk_YYYY-MM-DD`` whose digits form a real date in
+tag ``webinar_YYYYMMDD`` / ``webinar_YYYY-MM-DD`` whose digits form a real date in
 2024..2030.
 The list / card read the tags best-effort and bounded by ``READ_TIMEOUT``: only
 the tg ids of the returned page, the filter by an indexed tag lookup, the facets
@@ -44,9 +44,9 @@ BATCH_MAX = 200
 TG_MAX = 1 << 53
 _TAG_RE = re.compile(r"[\w .+\-]+")
 _DIGITS_MAX = 6
-# mk_YYYYMMDD or mk_YYYY-MM-DD (both dashes or none); mirrored in crm_lead_tag_ok.
-_MK_DATE_RE = re.compile(r"mk_([0-9]{4})(-?)([0-9]{2})\2([0-9]{2})")
-_MK_YEARS = (2024, 2030)
+# webinar_YYYYMMDD or webinar_YYYY-MM-DD (both dashes or none); mirrored in crm_lead_tag_ok.
+_WEBINAR_DATE_RE = re.compile(r"webinar_([0-9]{4})(-?)([0-9]{2})\2([0-9]{2})")
+_WEBINAR_YEARS = (2024, 2030)
 # The list / card tag reads are optional: never hold the response longer.
 READ_TIMEOUT = 3.0
 _SET_BY_RE = re.compile(r"[a-z0-9_.:\-]{1,40}")
@@ -54,16 +54,16 @@ _SET_BY_RE = re.compile(r"[a-z0-9_.:\-]{1,40}")
 _CHIP_KEYS = ("kind", "tag", "origin")
 
 
-def _is_mk_date(tag: str) -> bool:
-    """``mk_YYYYMMDD`` / ``mk_YYYY-MM-DD`` with a real date in ``_MK_YEARS``."""
-    m = _MK_DATE_RE.fullmatch(tag)
+def _is_webinar_date(tag: str) -> bool:
+    """``webinar_YYYYMMDD`` / ``webinar_YYYY-MM-DD`` with a real date in ``_WEBINAR_YEARS``."""
+    m = _WEBINAR_DATE_RE.fullmatch(tag)
     if not m:
         return False
     try:
         day = date(int(m[1]), int(m[3]), int(m[4]))
     except ValueError:
         return False
-    return _MK_YEARS[0] <= day.year <= _MK_YEARS[1]
+    return _WEBINAR_YEARS[0] <= day.year <= _WEBINAR_YEARS[1]
 
 
 def normalize_tag(value: str) -> str:
@@ -74,7 +74,7 @@ def normalize_tag(value: str) -> str:
     if len(tag) > TAG_MAX:
         raise ValueError(f"tag is longer than {TAG_MAX} characters")
     if "@" in tag or (sum(c.isdigit() for c in tag) > _DIGITS_MAX
-                      and not _is_mk_date(tag)):
+                      and not _is_webinar_date(tag)):
         raise ValueError("tag looks like contact data (e-mail / phone)")
     if not _TAG_RE.fullmatch(tag):
         raise ValueError("tag has characters outside letters, digits, space, _ - . +")

@@ -80,7 +80,7 @@ test('unavailable proxy falls back; auth is propagated, paging failure retains c
 test('payment currency is preserved; absent currency has no placeholder or sign', () => {
   assert.match(timelineHtml([{ kind: 'payment', amount_minor: 1000, currency: 'USD' }]), /USD/);
   const html = timelineHtml([{ kind: 'payment', amount_minor: 1000 }]);
-  assert.match(html, /10/); assert.doesNotMatch(html, /PLACEHOLDER|₽|USD/);
+  assert.match(html, /<span class="money">10<\/span>/); assert.doesNotMatch(html, /undefined|null|₽|\$|€|USD|RUB/);
 });
 test('disposed list and changed mode ignore late replies', async () => {
   let release;

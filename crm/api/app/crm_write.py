@@ -360,7 +360,7 @@ async def set_status(person_id: str, request: Request,
                      if_match: str = Header("", alias="If-Match"),
                      x_request_id: str = Header("", alias="X-Request-Id")) -> JSONResponse:
     """Set the person's status through the one status RPC; the
-    primary application mirrors it (``lead_status*``) for «Лиды» and the bot."""
+    primary application mirrors it (``lead_status*``)."""
     rid = _request_id(request, x_request_id)
     pid = _uuid(person_id, "person_id")
     idem = _idem_key(idempotency_key)
@@ -450,7 +450,7 @@ class TagsRequest(_Strict):
 async def update_tags(person_id: str, request: Request, key: CrmKey = Depends(_writer),
                       idempotency_key: str = Header("", alias="Idempotency-Key"),
                       x_request_id: str = Header("", alias="X-Request-Id")) -> JSONResponse:
-    """Add / remove MANUAL tags of the person : on every
+    """Add / remove MANUAL tags of the person: on every
     Telegram id it owns (the rows the lead screen reads), or – a person
     without one, e.g. e-mail-only – on the person itself; a remove also drops
     the direct tags of everyone merged into it."""

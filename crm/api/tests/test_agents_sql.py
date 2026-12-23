@@ -109,8 +109,7 @@ def send(pg: PgCluster, person: str, actor: str, at: datetime, *, state: str = "
 
 
 def payment(pg: PgCluster, person: str, at: datetime) -> None:
-    pg.sql("begin; select set_config('crm_crm.payment_write', '1', true); "
-           "insert into crm_events (person_id, kind, actor, actor_kind, payload, "
+    pg.sql("insert into crm_events (person_id, kind, actor, actor_kind, payload, "
            f"source_key, created_at) values ('{person}', 'payment_received', "
            f"'payments-observer', 'system', '{{}}', 'pay:{uuid.uuid4()}', '{_iso(at)}'); "
            "commit;")
@@ -1221,7 +1220,7 @@ def test_ack_sees_the_chats_of_merged_people(pg: PgCluster, ids: dict[str, str])
 # ── crm:founder is never an agent key's ────────────────────
 
 
-def test_h1_an_agent_key_never_holds_crm_founder(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_an_agent_key_never_holds_crm_founder(pg: PgCluster, ids: dict[str, str]) -> None:
     create(pg, "seller")
     agent = pg.value("select id from crm_agents where name = 'seller'")
     # Linked to the agent, or unlinked of the agent's name: refused by the table.
@@ -1243,7 +1242,7 @@ def test_h1_an_agent_key_never_holds_crm_founder(pg: PgCluster, ids: dict[str, s
            f"values ('seller-old', '{_sha('old')}', '{{crm:founder}}', {agent}, now())")
 
 
-def test_h1_agent_cannot_be_registered_under_a_founder_key_name(pg: PgCluster,
+def test_agent_cannot_be_registered_under_a_founder_key_name(pg: PgCluster,
                                                                 ids: dict[str, str]) -> None:
     pg.sql("insert into crm_api_keys (name, key_sha256, scopes) values "
            f"('boss', '{_sha('boss')}', '{{crm:read,crm:founder}}')")
@@ -1255,7 +1254,7 @@ def test_h1_agent_cannot_be_registered_under_a_founder_key_name(pg: PgCluster,
     assert create(pg, "boss")["http"] == 201
 
 
-def test_h1_registry_writes_refuse_an_agent_actor(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_registry_writes_refuse_an_agent_actor(pg: PgCluster, ids: dict[str, str]) -> None:
     create(pg, "seller")
     issue(pg, "seller", "k1", key_name="seller-k")
     for actor in ("seller-k", "seller"):      # its table key, an env key of its name
@@ -1276,7 +1275,7 @@ def test_h1_registry_writes_refuse_an_agent_actor(pg: PgCluster, ids: dict[str, 
     assert pg.value("select status from crm_agents where name = 'seller'") == "active"
 
 
-def test_h1_key_lookup_strips_crm_founder_from_an_agent_key(pg: PgCluster,
+def test_key_lookup_strips_crm_founder_from_an_agent_key(pg: PgCluster,
                                                            ids: dict[str, str]) -> None:
     create(pg, "seller")
     # Stored past the table's trigger (a row from before): the lookup still
@@ -1300,7 +1299,7 @@ def test_h1_key_lookup_strips_crm_founder_from_an_agent_key(pg: PgCluster,
     assert js(pg, f"select crm_key_lookup('{_sha('x')}')::text")["env_agent"] is False
 
 
-def test_h1_override_permit_of_an_agent_key_is_refused(pg: PgCluster,
+def test_override_permit_of_an_agent_key_is_refused(pg: PgCluster,
                                                       ids: dict[str, str]) -> None:
     create(pg, "seller")
 
@@ -1315,7 +1314,7 @@ def test_h1_override_permit_of_an_agent_key_is_refused(pg: PgCluster,
     assert permit("owner-screen").returncode == 0
 
 
-def test_h1_a_founder_event_of_an_agent_key_is_refused(pg: PgCluster,
+def test_a_founder_event_of_an_agent_key_is_refused(pg: PgCluster,
                                                       ids: dict[str, str]) -> None:
     """A founder decision / override reservation journaled under an agent key:
     the stamp refuses it (the backend never sends one)."""
@@ -1335,7 +1334,7 @@ def test_h1_a_founder_event_of_an_agent_key_is_refused(pg: PgCluster,
 
 def _hand_reply(pg: PgCluster) -> int:
     """Boris writes; a founder-account message no permit claims follows; the
-    reconciliation of makes it an unlogged row (chat Boris). → its id."""
+    reconciliation makes it an unlogged row (chat Boris). → its id."""
     pg.sql(fx.dm_sql(fx.TG_BORIS, 10, "lead", "Здравствуйте", _iso(T0))
            + fx.dm_sql(fx.TG_BORIS, 11, "founder", "Добрый день", _iso(T0 + timedelta(minutes=2))))
     msgs = [{"chat_tg_id": fx.TG_BORIS, "msg_id": 11, "author": "founder",
@@ -1351,7 +1350,7 @@ def mark(pg: PgCluster, msg: int = 11, actor: str = "owner-screen") -> dict[str,
                   f"{q({'actor': actor})})::text")
 
 
-def test_c2_unclaimed_founder_message_is_unknown_not_the_founder(pg: PgCluster,
+def test_unclaimed_founder_message_is_unknown_not_the_founder(pg: PgCluster,
                                                                  ids: dict[str, str]) -> None:
     unlogged = _hand_reply(pg)
     assert pg.value(f"select origin from crm_unlogged where id = {unlogged}") == "unknown"
@@ -1375,7 +1374,7 @@ def test_c2_unclaimed_founder_message_is_unknown_not_the_founder(pg: PgCluster,
         == "owner-screen"
 
 
-def test_c2_mark_mine_needs_a_non_agent_key(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_mark_mine_needs_a_non_agent_key(pg: PgCluster, ids: dict[str, str]) -> None:
     unlogged = _hand_reply(pg)
     create(pg, "seller")
     out = mark(pg, actor="seller")
@@ -1384,7 +1383,7 @@ def test_c2_mark_mine_needs_a_non_agent_key(pg: PgCluster, ids: dict[str, str]) 
     assert mark(pg, msg=999999)["error"] == "UNLOGGED_NOT_FOUND"
 
 
-def test_c2_a_permit_claim_records_origin_permit(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_a_permit_claim_records_origin_permit(pg: PgCluster, ids: dict[str, str]) -> None:
     unlogged = _hand_reply(pg)
     send(pg, ids["boris"], "seller", T0 + timedelta(minutes=2))
     permit = pg.value("select id from crm_contact_permits limit 1")
@@ -1396,7 +1395,7 @@ def test_c2_a_permit_claim_records_origin_permit(pg: PgCluster, ids: dict[str, s
     assert out["http"] == 409 and out["error"] == "UNLOGGED_CLAIMED"
 
 
-def test_c2_mark_mine_refuses_a_message_a_permit_names(pg: PgCluster,
+def test_mark_mine_refuses_a_message_a_permit_names(pg: PgCluster,
                                                       ids: dict[str, str]) -> None:
     """A permit carries the message in its msg_ids but the row is still open:
     the agent's send, not the owner's."""
@@ -1437,7 +1436,7 @@ def _founder_row(name: str, secret: str) -> str:
 
 
 @pytest.mark.parametrize("write", ["insert", "scopes", "rename"])
-def test_f1_founder_key_write_waits_for_a_concurrent_agent_create(pg: PgCluster,
+def test_founder_key_write_waits_for_a_concurrent_agent_create(pg: PgCluster,
                                                                   ids: dict[str, str],
                                                                   write: str) -> None:
     """The agent create passed its founder-name check and is uncommitted; a
@@ -1469,7 +1468,7 @@ def test_f1_founder_key_write_waits_for_a_concurrent_agent_create(pg: PgCluster,
                     "and revoked_at is null and 'crm:founder' = any (scopes)") == "0"
 
 
-def test_f1_agent_create_waits_for_a_concurrent_founder_key_insert(pg: PgCluster,
+def test_agent_create_waits_for_a_concurrent_founder_key_insert(pg: PgCluster,
                                                                   ids: dict[str, str]) -> None:
     """The other order: a founder key of the name is uncommitted; the agent
     create waits for it and answers 409 FOUNDER_KEY_NAME."""
@@ -1485,7 +1484,7 @@ def test_f1_agent_create_waits_for_a_concurrent_founder_key_insert(pg: PgCluster
     assert pg.value("select count(*) from crm_agents where name = 'boss'") == "0"
 
 
-def test_f1_an_agent_row_written_by_hand_never_takes_a_founder_key_name(
+def test_an_agent_row_written_by_hand_never_takes_a_founder_key_name(
         pg: PgCluster, ids: dict[str, str]) -> None:
     """Past crm_agent_create (an INSERT / a rename by hand) an agent row
     still never takes the name of an active founder key."""
@@ -1500,7 +1499,7 @@ def test_f1_an_agent_row_written_by_hand_never_takes_a_founder_key_name(
     pg.sql("update crm_agents set name = 'boss' where name = 'helper'")
 
 
-def test_f1_founder_key_write_needs_read_committed(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_founder_key_write_needs_read_committed(pg: PgCluster, ids: dict[str, str]) -> None:
     """The lock only serialises what a statement started after it sees: under
     REPEATABLE READ (one snapshot for the transaction) a founder key write and
     an agent create are refused, not left to interleave."""
@@ -1533,7 +1532,7 @@ def _finish(pg: PgCluster, ev: int, key: str, founder_scope: bool) -> dict[str, 
                   f"{q(ctx)})::text")
 
 
-def test_f1_founder_scope_of_an_agent_key_never_finishes_another_keys_permit(
+def test_founder_scope_of_an_agent_key_never_finishes_another_keys_permit(
         pg: PgCluster, ids: dict[str, str]) -> None:
     """The SQL layer rechecks the caller: founder_scope of a key that
     is an agent's (its name, or its row's link) is ignored – another key's
@@ -1568,7 +1567,7 @@ def _founder_dm_permit(pg: PgCluster, person: str, text: str) -> str:
 
 
 @pytest.mark.parametrize("claim", ["reconcile", "finish"])
-def test_c2_a_permit_claim_after_the_owner_mark_records_origin_permit(
+def test_a_permit_claim_after_the_owner_mark_records_origin_permit(
         pg: PgCluster, ids: dict[str, str], claim: str) -> None:
     """The «mine» mark committed first (the row closed, origin owner); a
     permit claims the message later through the real reconcile / finish:
@@ -1596,7 +1595,7 @@ def test_c2_a_permit_claim_after_the_owner_mark_records_origin_permit(
     assert got == f"permit|{permit}", got
 
 
-def test_c2_a_claim_waits_for_an_owner_mark_in_flight(pg: PgCluster, ids: dict[str, str]) -> None:
+def test_a_claim_waits_for_an_owner_mark_in_flight(pg: PgCluster, ids: dict[str, str]) -> None:
     """concurrent: the «mine» mark is uncommitted when an agent's PATCH sent
     claims the message; the claim waits for the person's lock and then gives
     the row to the permit (never an owner row a permit claims)."""

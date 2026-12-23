@@ -1503,8 +1503,8 @@ begin
 
   -- the HARD ceiling of soft mode (Telegram spam risk: many people
   -- written to from one account): the distinct persons this key followed up or
-  -- wrote to by override within 24 h – every soft initiative, override or not
-  --. A person already among them is never stopped (a live dialogue); a
+  -- wrote to by override within 24 h – every soft initiative, override or not.
+  -- A person already among them is never stopped (a live dialogue); a
   -- new one past the ceiling is refused, 429 DAILY_CAP. Under the key's lock
   -- (taken again here for an override: re-entrant within the transaction).
   if v_soft and v_rule in ('followup', 'override') then
