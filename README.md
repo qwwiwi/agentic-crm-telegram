@@ -74,6 +74,10 @@ flowchart TD
 - Группы под присмотром: 18 чатов, 2 307 сообщений, 245 человек.
 - 207 отправок сначала получили разрешение CRM.
 
+## Как процесс улучшает сам себя
+
+Скилл → работа → сторож → журнал ошибок → golden-тест → правка скилла. Каждая повторная ошибка становится тестом, поэтому второй раз она не проходит незамеченной. Подробно, со схемой и примером: [docs/self-improvement.md](docs/self-improvement.md).
+
 ## Как выглядит экран CRM
 
 Экран настоящий, люди, переписка и цифры на скриншотах вымышленные.
@@ -108,9 +112,11 @@ flowchart TD
 | [docs/oko-bot.md](docs/oko-bot.md) | бот-архив для групп |
 | [docs/data-model.md](docs/data-model.md) | таблицы, API и инструменты агента |
 | [docs/build-your-own.md](docs/build-your-own.md) | как собрать свою |
+| [docs/self-improvement.md](docs/self-improvement.md) | скилл, сторож, журнал ошибок, golden-тесты |
 | [watchers/README.md](watchers/README.md) | сторожа и пробуждение |
 | [oko-bot/README.md](oko-bot/README.md) | код бота «Око» |
 | [templates/AGENT_RULES.md](templates/AGENT_RULES.md) | шаблон правил агента (на английском) |
+| [templates/ERROR_LOG.md](templates/ERROR_LOG.md), [GOLDEN_TEST.md](templates/GOLDEN_TEST.md) | шаблоны журнала ошибок и эталонного теста |
 
 ## Смежные репозитории
 
