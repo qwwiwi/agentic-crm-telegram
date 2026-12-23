@@ -1,0 +1,7 @@
+# User unit. Replace __WATCHERS_DIR__ with the absolute path of the watchers folder.
+[Unit]
+Description=Wake the agent when a client in a group chat got no answer
+
+[Service]
+Type=oneshot
+ExecStart=__WATCHERS_DIR__/event-wake.sh group __WATCHERS_DIR__/group-gate.sh __WATCHERS_DIR__/prompts/group-watch.txt

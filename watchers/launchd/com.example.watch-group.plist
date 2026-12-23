@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Replace __WATCHERS_DIR__ with the absolute path of the watchers folder. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.watch-group</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__WATCHERS_DIR__/event-wake.sh</string>
+    <string>group</string>
+    <string>__WATCHERS_DIR__/group-gate.sh</string>
+    <string>__WATCHERS_DIR__/prompts/group-watch.txt</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>StandardErrorPath</key>
+  <string>__WATCHERS_DIR__/../watch-group.err.log</string>
+</dict>
+</plist>

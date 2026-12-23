@@ -1,0 +1,10 @@
+[Unit]
+Description=Check group chats every 300 seconds
+
+[Timer]
+OnActiveSec=60
+OnUnitActiveSec=300
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

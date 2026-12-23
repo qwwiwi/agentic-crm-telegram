@@ -1,0 +1,2 @@
+# Copy to dm-exclude.txt (private chats, positive ids) or group-exclude.txt
+# (group chats, negative ids). One chat id per line, "#" starts a comment.

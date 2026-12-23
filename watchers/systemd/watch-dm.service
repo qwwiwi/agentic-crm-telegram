@@ -1,0 +1,7 @@
+# User unit. Replace __WATCHERS_DIR__ with the absolute path of the watchers folder.
+[Unit]
+Description=Wake the agent when somebody wrote in private messages
+
+[Service]
+Type=oneshot
+ExecStart=__WATCHERS_DIR__/event-wake.sh dm __WATCHERS_DIR__/dm-gate.sh __WATCHERS_DIR__/prompts/dm-watch.txt
