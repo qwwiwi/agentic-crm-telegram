@@ -1,0 +1,10 @@
+[Unit]
+Description=Check private messages every 120 seconds
+
+[Timer]
+OnActiveSec=30
+OnUnitActiveSec=120
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target
