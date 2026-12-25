@@ -81,7 +81,7 @@ The window and the limits below are the ones we run with. The live values come f
 
 ### 1.1 The CRM permit before every send
 
-The server checks who wrote last, the window, the single follow-up, closes, postpones and buyers. For every message, after the checklist (§2.5):
+The server checks who wrote last, the window, the single follow-up, closes, postpones and buyers. It cannot check what it has not got: a `seen_inbound_msg_id` newer than the archive and a `log_contact` are taken on your word. An invented one opens a send to a person who never wrote, declined or postponed. Pass only the id of a message you have just read, log only a reply that really arrived. For every message, after the checklist (§2.5):
 
 1. Re-read the chat through the chip. Take `chat_tg_id`, the `msg_id` of the person's last message (`seen_inbound_msg_id`) and of the last message in the chat (`seen_last_msg_id`).
 2. `reserve_contact {person_id, purpose, text, chat_tg_id, seen_inbound_msg_id, seen_last_msg_id, parts?}`. `text` is exactly what will be sent; two parts – the first one; a file without a caption – its file name. The text stays on this machine: only its hash goes to the CRM. `purpose`: `reply` (the person wrote), `followup` (the one follow-up), `payment_reminder` (the promised date passed), `service` (a receipt or a link they asked for).
@@ -96,7 +96,7 @@ The server checks who wrote last, the window, the single follow-up, closes, post
    - `INBOUND_UNKNOWN` → the chat is not in the archive: read it through the chip and reserve again with `chat_tg_id` + `seen_inbound_msg_id`;
    - `STALE_VIEW` → a newer message of ours is in the chat: re-read and decide again, usually there is nothing to send.
 6. A network error or `CRM_UNAVAILABLE` → repeat the same call with the same `idempotency_key` and the same text. A new message is a new reservation without a key.
-7. The person answered by e-mail or phoned → `log_contact {person_id, channel, ref}`. It opens a reply only in that channel: an e-mail never allows a night DM.
+7. The person answered by e-mail or phoned → `log_contact {person_id, channel, ref}`. It opens a reply only in that channel: an e-mail never allows a night DM. In the window the server does let a Telegram message through after it, even to a person who never wrote there: that is no reason to write first (§0.2).
 
 ### 1.2 «The owner said to send this» – `client_care`
 

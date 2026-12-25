@@ -64,6 +64,8 @@ flowchart TD
 - Деньги и доступ CRM сама не меняет.
 - Участникам групп нужно сказать, что сообщения сохраняются в архив.
 
+Перед бронью сервер проверяет, писал ли человек, который час и было ли напоминание. Но о сообщении, которого нет в архиве, о письме и звонке он верит агенту на слово ([docs/SECURITY.md](docs/SECURITY.md), «Известные пределы»).
+
 Полностью – в [docs/rules.md](docs/rules.md).
 
 ## Что работает у нас
@@ -135,6 +137,7 @@ git config core.hooksPath .githooks
 | [crm/check.sh](crm/check.sh) | проверка всей CRM одной командой |
 | [scripts/](scripts/check.sh) | все проверки (`scripts/check.sh`) и живая проверка `scripts/verify/run.sh` |
 | [docs/PRODUCT.md](docs/PRODUCT.md), [DESIGN.md](docs/DESIGN.md), [SECURITY.md](docs/SECURITY.md) | для кого и что решено, вид и тон, доступ и данные |
+| [docs/access.md](docs/access.md) | права ключей и правила брони касания |
 | [skills/sales-dm/](skills/sales-dm/SKILL.md) | скилл агента: как вести лидов и клиентов в личке |
 | [index.html](index.html) | интерактивная схема, правила и дерево решений |
 | [docs/how-it-works.md](docs/how-it-works.md) | части системы и путь сообщения |
