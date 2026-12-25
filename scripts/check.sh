@@ -6,7 +6,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-export TMPDIR="${TMPDIR:-/tmp}" # the bot's check refuses to start without it
+# The bot's check refuses to start without it, and its export refuses a path with a link: /var of macOS is one.
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+export TMPDIR
 trap 'echo "check: прервано" >&2; exit 130' INT TERM HUP
 
 failed=""
