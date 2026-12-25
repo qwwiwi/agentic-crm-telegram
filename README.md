@@ -88,6 +88,8 @@ crm/check.sh
 
 Поставить у себя может ваш агент: дайте ему [crm/README.md](crm/README.md).
 
+Меняете код – все проверки репозитория запускает `scripts/check.sh`, а живую проверку на придуманных людях `scripts/verify/run.sh`. Правила для агента, который правит этот репозиторий, – в [CLAUDE.md](CLAUDE.md).
+
 ## Как выглядит экран CRM
 
 Экран настоящий, люди, переписка и цифры на скриншотах вымышленные.
@@ -123,6 +125,8 @@ crm/check.sh
 | [crm/mcp/](crm/mcp/README.md) | инструменты агента (MCP) |
 | [crm/ui/](crm/ui) | экран для человека |
 | [crm/check.sh](crm/check.sh) | проверка всей CRM одной командой |
+| [scripts/](scripts/check.sh) | все проверки (`scripts/check.sh`) и живая проверка `scripts/verify/run.sh` |
+| [docs/PRODUCT.md](docs/PRODUCT.md), [DESIGN.md](docs/DESIGN.md), [SECURITY.md](docs/SECURITY.md) | для кого и что решено, вид и тон, доступ и данные |
 | [skills/sales-dm/](skills/sales-dm/SKILL.md) | скилл агента: как вести лидов и клиентов в личке |
 | [index.html](index.html) | интерактивная схема, правила и дерево решений |
 | [docs/how-it-works.md](docs/how-it-works.md) | части системы и путь сообщения |
