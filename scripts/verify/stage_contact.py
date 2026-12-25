@@ -61,8 +61,11 @@ def _silent(intake: Intake, tg_id: int) -> Person:
                                  (2, "founder", "Добрый день! Чем занимаетесь?", ago(3 * DAY))])
 
 
-def _race(agent: Agent, person: Person, threads: int = 6) -> list[Reply]:
-    """Several reservations for one person at the same instant."""
+RACERS = 6
+
+
+def _race(agent: Agent, person: Person, threads: int = RACERS) -> list[Reply]:
+    """Several reservations for one person at the same instant; a thread that failed adds nothing."""
     gate = threading.Barrier(threads)
     answers: list[Reply] = []
 
@@ -153,8 +156,10 @@ def run(stand: Stand, report: Report, full: bool) -> None:
     for number in range(parallel):
         person = _waiting(intake, 9000000210 + number)
         answers = _race(agent, person)
-        report.check(f"одновременные брони, человек {number + 1}: ровно одна прошла", (1, 1),
-                     (sum(a.status == 201 for a in answers), _permits(crm, person)))
+        # Every thread has to get an answer: a crash or a time-out is not a refusal.
+        statuses = sorted(a.status for a in answers)
+        report.check(f"одновременные брони, человек {number + 1}: ровно одна прошла, остальные получили отказ",
+                     ([201] + [409] * (RACERS - 1), 1), (statuses, _permits(crm, person)))
 
     if full:
         declined = _silent(intake, 9000000220)

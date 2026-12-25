@@ -313,7 +313,8 @@ class Stand:
 class Crm:
     """One CRM API on its own database."""
 
-    def __init__(self, stand: Stand, name: str, *, demo: bool = False, screen: bool = False) -> None:
+    def __init__(self, stand: Stand, name: str, *, demo: bool = False, screen: bool = False,
+                 flags: dict[str, str] | None = None) -> None:
         self.stand = stand
         self.database = stand.crm_database(demo=demo)
         self.port = free_port()
@@ -324,10 +325,12 @@ class Crm:
                "CRM_DATABASE_URL": f"host={stand.tmp} user=postgres dbname={self.database}",
                "FOUNDER_TG_ID": "900000001",
                # The request limits would cut a long run short; they are not what is checked here.
-               "PUBLIC_RL_ENABLED": "false"}
+               "PUBLIC_RL_ENABLED": "false",
+               **(flags or {})}
         if screen:
             env.update(CRM_UI_DIR=str(CRM / "ui"), CRM_UI_PASSWORD=self.password,
                        CRM_UI_KEY=self.screen_key)
+        self.env = env
         with (stand.results / f"api-{name}.log").open("w", encoding="utf-8") as log:
             self.process = stand.processes.spawn(
                 [stand.python, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port",
@@ -342,6 +345,12 @@ class Crm:
                 break
             time.sleep(0.1)
         raise RuntimeError(f"API не запустился, см. api-{name}.log в папке с итогом")
+
+    def routes(self) -> list[tuple[str, str]]:
+        """(method, path) of everything this application serves, asked from the application."""
+        out = self.stand.must([self.stand.python, "-I", ROOT / "scripts" / "verify" / "list_routes.py"],
+                              env=self.env, cwd=CRM / "api")
+        return [(method, path) for method, path in json.loads(out.strip().splitlines()[-1])]
 
     def close(self) -> None:
         """Stop this API."""

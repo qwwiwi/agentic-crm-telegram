@@ -2,16 +2,74 @@
 
 from __future__ import annotations
 
+import re
 import time
 
-from expected import KEYS, ROUTES
+from expected import DETAILS, HEALTH, KEYS, NOWHERE, PAGE, READ, ROUTES, SCREEN, SESSION
 from harness import Crm, Report, Stand
 from people import Intake, ago, text_hash
 
 
+def _table(report: Report, crm: Crm) -> None:
+    """The table of routes and the application name the same routes, no more and no less."""
+    served = set(crm.routes())
+    listed = [(method, path) for method, path, _ in ROUTES]
+    report.check("нет маршрутов приложения без строки в expected.py", [], sorted(served - set(listed)))
+    report.check("нет строк expected.py без маршрута в приложении", [], sorted(set(listed) - served))
+    report.check("в expected.py нет повторных строк", len(set(listed)), len(listed))
+
+
+def _url(path: str, person: str) -> str:
+    """An address for a path of the table: the known person, invented ids elsewhere."""
+    values = {"person_id": person, "name": "nobody", "key_name": "nothing", "chat_id": "-1001234567890",
+              "path:path": "persons", "rest:path": "nothing-here"}
+    return re.sub(r"\{([^}]+)\}", lambda found: values.get(found[1], "1"), path)
+
+
+def _route(report: Report, crm: Crm, keys: dict[str, str], method: str, path: str,
+           opens: str | tuple[str, ...], person: str) -> None:
+    """One row of the table against every key and against no key at all."""
+    if method == "MOUNT":
+        method, path = "GET", path + "/"
+    url = _url(path, person)
+    body = None if method in ("GET", "HEAD", "OPTIONS") else {}
+    for name, key in [*keys.items(), ("", "")]:
+        rights = KEYS.get(name, ())
+        answer = crm.call(method, url, key, body)
+        rule = f"{method} {path}: " + (f"ключ «{name}»" if name else "без ключа")
+        got = f"{answer.status} {answer.code}"
+        if opens == HEALTH:
+            report.check(rule, (200, {"status": "ok"}), (answer.status, answer.body))
+        elif opens == DETAILS:
+            fields = ["db", "linker_enabled", "ok", "version"] if READ in rights else ["ok"]
+            report.check(rule, (200, fields), (answer.status, sorted(answer.body)))
+        elif opens == PAGE:
+            report.true(rule, answer.status in (200, 307), got)
+        elif opens == SESSION:
+            if method == "GET":
+                report.check(rule, (200, {"signed_in": False}), (answer.status, answer.body))
+            elif method == "POST":
+                report.true(rule + " не входит", 400 <= answer.status < 500
+                            and "set-cookie" not in answer.headers, got)
+            else:
+                report.check(rule, 204, answer.status)
+        elif opens == SCREEN:
+            report.check(rule, 401, answer.status)
+        elif opens == NOWHERE:
+            report.check(rule, 404, answer.status)
+        elif not name:
+            report.check(rule, 401, answer.status)
+        elif set(rights) & set((opens,) if isinstance(opens, str) else opens):
+            report.true(rule + " проходит", answer.status not in (401, 403, 429) and answer.status < 500, got)
+        else:
+            report.check(rule + " нельзя", (403, "FORBIDDEN_SCOPE"), answer.refusal)
+
+
 def run(stand: Stand, report: Report, full: bool) -> None:
     """No key, a stranger's, a revoked, an expired key, a key without the right, a key with it."""
-    crm = Crm(stand, "keys", screen=True)
+    # Payment links are off on a fresh install (404): on here, so their right is checked too.
+    crm = Crm(stand, "keys", screen=True, flags={"CRM_PAYMENT_LINKS": "true"})
+    _table(report, crm)
     keys = {name: crm.key(name, ",".join(scopes)) for name, scopes in KEYS.items() if name != "intake"}
     intake = Intake(crm)
     keys["intake"] = intake.key
@@ -73,20 +131,10 @@ def run(stand: Stand, report: Report, full: bool) -> None:
     if not full:
         return
     # Every route against every key: only the named right opens it.
-    for method, path, scope in ROUTES:
-        path = path.format(person=person.person_id)
-        body = None if method == "GET" else {}
-        for name, scopes in KEYS.items():
-            answer = crm.call(method, path, keys[name], body)
-            if scope in scopes:
-                report.true(f"{method} {path}: ключ «{name}» проходит",
-                            answer.status not in (401, 403, 429) and answer.status < 500,
-                            f"{answer.status} {answer.code}")
-            else:
-                report.check(f"{method} {path}: ключу «{name}» нельзя", (403, "FORBIDDEN_SCOPE"), answer.refusal)
-        report.check(f"{method} {path}: без ключа", 401, crm.call(method, path, body=body).status)
+    for method, path, opens in ROUTES:
+        _route(report, crm, keys, method, path, opens, person.person_id)
 
-    lookup = crm.key("lookup", "crm:lookup")
+    lookup = keys["lookup"]
     report.check("crm:lookup ищет по tg_id", 200,
                  crm.call("POST", "/crm/v1/persons:lookup", lookup, {"tg_id": person.tg_id}).status)
     report.check("crm:lookup не ищет по почте", (403, "FORBIDDEN_SCOPE"),
