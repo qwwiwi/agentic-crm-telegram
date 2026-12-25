@@ -92,6 +92,12 @@ ACCEPTED_LINES: dict[str, set[str]] = {
 }
 # A schema of variable names with placeholders and public defaults, not an env file; its content is still scanned.
 ACCEPTED_FILES: set[str] = {"watchers/config.example.env"}  # empty settings and public defaults
+# In such a file a variable named after a secret stays empty, however short or invented its value:
+# a commented line counts too.
+SECRET_SETTING = re.compile(
+    r"(?i)^[\s#]*(?:export\s+)?\w*(SECRET|TOKEN|PASS|PWD|KEY|CREDENTIAL|COOKIE|SESSION_STRING|DSN)\w*="
+    r"(?!(?:\"\"|'')?(?:\s*$|\s+#))"
+)
 
 
 class Folder:
@@ -321,6 +327,10 @@ class Check:
                 continue
             is_test = TEST_FILES.search(name) is not None
             text = data.decode("utf-8", "replace")
+            if name in ACCEPTED_FILES:
+                self.errors += [f"{name}:{number}: у переменной с секретом значение должно быть пустым, "
+                                "здесь оно не показано"
+                                for number, line in enumerate(text.split("\n"), 1) if SECRET_SETTING.match(line)]
             # Most files hold nothing at all, so the lines are read only where a pattern is found.
             found = {title: pattern for title, pattern in patterns.items() if pattern.search(text)}
             for number, line in enumerate(text.split("\n") if found else (), 1):

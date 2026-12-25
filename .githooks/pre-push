@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Every check before a push. Turn it on once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+
+# git runs a hook with GIT_DIR and the like of this repository, and they win over the folder:
+# a test that does `git init` in a temporary folder would write here. Unset them first.
+local_vars="$(git rev-parse --local-env-vars)"
+while IFS= read -r name; do
+  unset "$name"
+done <<<"$local_vars"
+
+root="$(git rev-parse --show-toplevel)"
+echo "pre-push: scripts/check.sh, 2–5 минут"
+# The refs git sends on stdin are not for the checks.
+exec "$root/scripts/check.sh" </dev/null
