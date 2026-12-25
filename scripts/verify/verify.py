@@ -53,7 +53,7 @@ def _write(folder: Path, reports: list[Report]) -> None:
 def main(argv: list[str]) -> int:
     """Run the chosen stages one by one and give the verdict."""
     parser = argparse.ArgumentParser(prog="scripts/verify/run.sh", description="Живая проверка CRM")
-    parser.add_argument("--short", action="store_true", help="короткий проход, меньше минуты")
+    parser.add_argument("--short", action="store_true", help="короткий проход, около минуты")
     parser.add_argument("stages", nargs="*", metavar="стадия", help=", ".join(STAGES))
     args = parser.parse_args(argv)
     if unknown := [name for name in args.stages if name not in STAGES]:
