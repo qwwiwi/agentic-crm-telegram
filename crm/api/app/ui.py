@@ -86,6 +86,12 @@ class Login(BaseModel):
 _PUBLIC_FILE = re.compile(r"\.|index\.html|css/[\w-]+\.css|js/([\w-]+/)*[\w-]+\.m?js", re.ASCII)
 
 
+def public_files(folder: Path) -> frozenset[str]:
+    """The paths below /ui/ that the public demo serves; "" is the page."""
+    paths = (file.relative_to(folder).as_posix() for file in folder.rglob("*") if file.is_file())
+    return frozenset({"", *(path for path in paths if _PUBLIC_FILE.fullmatch(path))})
+
+
 class _Files(StaticFiles):
     """The static files with a strict content policy; a changed file is seen at once."""
 

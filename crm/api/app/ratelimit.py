@@ -249,8 +249,8 @@ _group_ipv6 = False
 
 
 def configure_public_demo(on: bool) -> None:
-    """The limits of the public demo: one IPv6 /64 is one client (a visitor holds all of
-    it), and a full table lets a new key through uncounted instead of refusing it."""
+    """The limits of the public demo: one IPv6 /56 is one client (a subscriber may hold
+    all of it), an IPv4 address written as IPv6 is that IPv4 client, and a full table lets a new key through uncounted instead of refusing it."""
     global _group_ipv6
     _group_ipv6 = on
     _default.admit_untracked = on
@@ -259,8 +259,8 @@ def configure_public_demo(on: bool) -> None:
 def _client_of(address: str) -> str:
     parsed = _parse_addr(address) if _group_ipv6 else None
     if isinstance(parsed, ipaddress.IPv6Address):
-        return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
-    return address
+        return str(ipaddress.ip_network((parsed, 56), strict=False))
+    return str(parsed or address)
 
 
 def configure_trusted_proxies(raw: str) -> None:

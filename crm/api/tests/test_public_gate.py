@@ -8,9 +8,12 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app import public_gate, ratelimit
+from app import crm_api, public_demo, public_gate, ratelimit, ui
+from app.config import settings
+from app.errors import register_error_handlers
 from app.public_gate import Gate
 
 
@@ -63,7 +66,7 @@ async def test_a_full_table_gives_nobody_a_fresh_allowance(monkeypatch: pytest.M
     assert [await active() for _ in range(3)] == [200, 200, 429]
     assert [await _ask(gate, f"198.51.100.{n}")() for n in range(8)] == [200] * 8
     assert await active() == 429
-    assert gate._limiter.key_count() == 4
+    assert gate._limiters["all"].key_count() == 4
     assert [await _ask(gate, f"192.0.2.{n}")() for n in range(3)] == [200, 200, 429]
 
 
@@ -154,3 +157,71 @@ async def test_the_health_asks_the_database_once_in_a_while(monkeypatch: pytest.
     assert asked == [True]
     monkeypatch.setattr(public_gate, "READY_TTL_S", 0.0)
     assert await public_gate.ready() is False  # the database went away or holds something else
+
+
+# ── what spends the budget of all visitors ───────────────────────────────────
+
+def _site(**limits: int) -> FastAPI:
+    """The routes of the API and of the screen behind the gate, without a database."""
+    site = FastAPI(openapi_url=None)
+
+    @site.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    register_error_handlers(site)
+    site.include_router(crm_api.router)
+    conf = settings.model_copy(update={"ui_dir": str(public_demo.UI_DIR), "ui_key": "k", "public_demo": True})
+    assert ui.install(site, conf)
+    site.add_middleware(Gate, **limits)
+    return site
+
+
+async def _get(site: FastAPI, path: str, address: str) -> int:
+    transport = httpx.ASGITransport(app=site, client=(address, 1))
+    async with httpx.AsyncClient(transport=transport, base_url="http://demo") as web:
+        return (await web.get(path)).status_code
+
+
+@pytest.mark.parametrize("path", ["/nothing", "/ui/js/nothing.js", "/ui/package.json",
+                                  "/crm/v1/nothing", "/crm/v1", "/api/v1/crm/nothing", "/api/v1/nothing",
+                                  "/health"])
+async def test_an_unknown_route_and_the_health_leave_the_common_budget_alone(path: str) -> None:
+    site = _site(visitor_rl=2, total_rl=4)
+    asked = [await _get(site, path, f"203.0.113.{n}") for n in (1, 1, 1, 2, 2, 3)]
+    # A limit of their own: two of each visitor, four of all together.
+    assert [code == 429 for code in asked] == [False, False, True, False, False, True]
+    # The budget of the real pages is whole.
+    assert [await _get(site, "/ui/", f"198.51.100.{n}") for n in range(5)] == [200] * 4 + [429]
+
+
+@pytest.mark.parametrize("path", ["/", "/ui/", "/ui/js/main.js", "/ui/js/crm-tags.mjs", "/ui/css/app.css",
+                                  "/crm/v1/persons", "/crm/v1/model", "/api/v1/session", "/api/v1/crm/persons"])
+async def test_a_route_of_the_demo_spends_the_common_budget(path: str) -> None:
+    site = _site(total_rl=2)
+    assert 429 not in [await _get(site, path, f"203.0.113.{n}") for n in (1, 2)]
+    assert await _get(site, "/ui/", "203.0.113.3") == 429
+
+
+async def test_visitors_cannot_take_the_healthcheck_of_the_container_away() -> None:
+    site = _site(total_rl=2)
+    for path in ("/ui/", "/health", "/nothing"):
+        assert [await _get(site, path, f"203.0.113.{n}") for n in range(3)][-1] == 429, path
+    assert await _get(site, "/health", "127.0.0.1") == 200  # wget inside the container
+
+
+async def test_one_ipv6_subscriber_is_one_visitor() -> None:
+    """A /56 is one client, an IPv4 address written as IPv6 is that IPv4 client."""
+    slow = _Slow()
+    slow.go.set()
+    ratelimit.configure_public_demo(True)
+    try:
+        gate = Gate(slow, visitor_rl=2)
+        same = ["2001:db8:0:1100::1", "2001:db8:0:11ff:ffff::2", "2001:db8:0:1142::3"]
+        assert [await _ask(gate, address)() for address in same] == [200, 200, 429]
+        assert await _ask(gate, "2001:db8:0:1200::1")() == 200
+        mapped = ["::ffff:203.0.113.7", "203.0.113.7", "::ffff:cb00:7107"]
+        assert [await _ask(gate, address)() for address in mapped] == [200, 200, 429]
+        assert await _ask(gate, "::ffff:203.0.113.8")() == 200
+    finally:
+        ratelimit.configure_public_demo(False)
