@@ -22,14 +22,16 @@ NOWHERE = "nothing there: 404 to everybody"
 _ANY = ("DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT")
 
 # Every route of the application: method, path as the application names it, and what opens
-# it – one right, a tuple of rights (any of them), or one of the words above. The stage
+# it – one right, a tuple of rights (any of them), a frozenset (all of them at once), or
+# one of the words above. The stage
 # compares the first two columns with the application itself; the third is written by hand.
-ROUTES: tuple[tuple[str, str, str | tuple[str, ...]], ...] = (
+ROUTES: tuple[tuple[str, str, str | tuple[str, ...] | frozenset[str]], ...] = (
     ("GET", "/crm/v1/persons", READ),
     ("GET", "/crm/v1/persons/{person_id}", READ),
     ("GET", "/crm/v1/persons/{person_id}/timeline", READ),
     ("GET", "/crm/v1/persons/{person_id}/notes", READ),
     ("POST", "/crm/v1/persons:lookup", (READ, LOOKUP)),
+    ("POST", "/crm/v1/persons:from-dm", frozenset((READ, WRITE))),
     ("GET", "/crm/v1/debts", READ),
     ("GET", "/crm/v1/model", READ),
     ("GET", "/crm/v1/openapi.json", READ),

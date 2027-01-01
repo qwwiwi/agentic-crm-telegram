@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # group-gate.sh -- cheap check of group chats without a model; the logic lives in group_gate.py.
 # Usage: group-gate.sh                          check and print a report
-#        group-gate.sh --commit                 remember the last report as delivered
+#        group-gate.sh --commit [<report id>]   remember that report as delivered
 #        group-gate.sh --dismiss <chat_id>...   stop reminders until a client writes again
 set -euo pipefail
 

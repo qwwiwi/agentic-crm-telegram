@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,17 @@ from mcp.client.stdio import stdio_client
 
 log = logging.getLogger("smoke")
 MCP_DIR = Path(__file__).resolve().parents[1] / "mcp"
+CONTENT_MAP = MCP_DIR.parent / "content" / "content-map.example.json"
+STRANGER = 9000000099  # nobody: wrote in the DM, no form, no bot
 ANNA, ZAHAR = 9000000001, 9000000008  # demo people: owed a reply / pressed /start only
+# What suggest_next has to offer: the material of the person decides, not one list for everybody.
+NEXT = {
+    "Анна": (ANNA, ["replies-video", "trial-lesson"]),  # took the guide on replies
+    "Борис": (9000000002, ["reports-video", "trial-lesson"]),  # took the table of leads
+    "Вера": (9000000003, ["start-checklist", "leads-table"]),  # took nothing, the pain is known
+    "Глеб": (9000000004, []),  # took everything and bought
+    "Захар": (ZAHAR, ["start-checklist", "replies-guide"]),  # took nothing, never wrote
+}
 REPLY = "Здравствуйте! Да, есть вечерняя группа. Прислать расписание?"
 
 
@@ -67,7 +78,8 @@ async def check_mcp(url: str, key: str) -> None:
     """The agent's working path: debts, the card, a permit, the report, the refusals."""
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "crm_mcp"], cwd=str(MCP_DIR),
-        env={"CRM_URL": url, "CRM_KEY": key, "PATH": os.environ.get("PATH", "")})
+        env={"CRM_URL": url, "CRM_KEY": key, "CRM_CONTENT_MAP": str(CONTENT_MAP),
+             "PATH": os.environ.get("PATH", "")})
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as mcp:
         await mcp.initialize()
 
@@ -80,18 +92,37 @@ async def check_mcp(url: str, key: str) -> None:
         check("MCP: list_debts", any(d["kind"] == "reply" for d in debts["items"]), debts)
         anna = await call("get_person", tg_id=ANNA)
         check("MCP: get_person", anna.get("debt", {}).get("owes_reply") is True, anna)
+        for name, (tg_id, expected) in NEXT.items():
+            person = await call("get_person", tg_id=tg_id)
+            offer = await call("suggest_next", person_id=person["person_id"])
+            check(f"MCP: suggest_next, {name}: {', '.join(expected) or 'nothing to offer'}",
+                  [c["key"] for c in offer.get("candidates", [{"key": "?"}])] == expected
+                  and bool(expected) != bool(offer.get("reason")), offer)
         permit = await call("reserve_contact", person_id=anna["person_id"], purpose="reply",
                             text=REPLY)
         check("MCP: reserve_contact allows a reply", permit.get("send_allowed") is True, permit)
         done = await call("finish_contact", contact_event_id=permit["contact_event_id"],
                           state="sent", chat_tg_id=ANNA, msg_ids=[990001])
         check("MCP: finish_contact", done.get("state") == "sent", done)
+        await call("update_tags", person_id=anna["person_id"], add=[{"kind": "custom", "tag": "got_replies-video"}])
+        offer = await call("suggest_next", person_id=anna["person_id"])
+        check("MCP: suggest_next does not offer a sent material again",
+              [c["key"] for c in offer.get("candidates", [])] == ["trial-lesson"], offer)
         zahar = await call("get_person", tg_id=ZAHAR)
         refusal = await call("reserve_contact", person_id=zahar["person_id"],
                              purpose="first_touch", text="Здравствуйте!")
         check("MCP: reserve_contact refuses a first message to a person who never wrote",
               refusal.get("error", {}).get("send_allowed") is False, refusal)
         log.info("     the refusal: %s", refusal["error"]["code"])
+        stranger = {"chat_tg_id": STRANGER, "msg_id": 5, "display_name": "Ольга Незнакомова",
+                    "sent_at": datetime.now(timezone.utc).isoformat()}
+        opened = await call("open_person_from_dm", **stranger)
+        again = await call("open_person_from_dm", **stranger)
+        check("MCP: open_person_from_dm opens one card for a stranger who wrote",
+              opened.get("created") is True and again.get("created") is False
+              and opened["person_id"] == again["person_id"], (opened, again))
+        card = await call("get_person", tg_id=STRANGER)
+        check("MCP: get_person sees the new card", card.get("person_id") == opened["person_id"], card)
         note = await call("add_note", person_id=anna["person_id"], body="Проверка: спросить про расписание")
         check("MCP: add_note", "note_id" in note, note)
         answer = await call("find_answer", query="где сдать домашку?")

@@ -176,6 +176,16 @@ class F4ContactToolsTest(unittest.IsolatedAsyncioTestCase):
         err = self.error(await self.call("reserve_contact", {"person_id": PID, "purpose": "followup", "text": DRAFT}))
         self.assertEqual((err["code"], err["status"], err["retry_after_s"]), ("DAILY_CAP", 429, 3600))
 
+    async def test_reserve_with_contacts_switched_off_says_stop(self) -> None:
+        """CRM_CONTACTS=false: the route answers 404, a proxy may answer it without the envelope."""
+        for body in (err_body("NOT_FOUND"), "nothing here"):
+            with self.subTest(body=body):
+                self.api.routes[EVENTS] = (404, body)
+                err = self.error(await self.call("reserve_contact", {"person_id": PID, "purpose": "reply", "text": DRAFT}))
+                self.assertIs(err["send_allowed"], False)
+                self.assertIn("НЕ отправляй", err["hint"])
+                self.assertIn("CRM_CONTACTS", err["hint"])
+
     async def test_reserve_other_errors_are_also_do_not_send(self) -> None:
         for status, code in ((403, "FORBIDDEN_SCOPE"), (422, "CONTACT_NOT_OF_PERSON"), (503, "CRM_UNAVAILABLE"),
                              (404, "PERSON_NOT_FOUND"), (400, "VALIDATION_ERROR")):

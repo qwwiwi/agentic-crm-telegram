@@ -13,6 +13,10 @@
 --   Захар      only pressed /start in the bot
 --   Ирина      postponed until later
 --   Кирилл     waitlist only
+--
+-- Materials they took (keys of content/content-map.example.json), for suggest_next:
+--   Анна – the guide on replies; Борис – the table of leads; Глеб – everything but the
+--   offer, and he bought; Вера – nothing, but her pain is known; Захар – nothing at all.
 
 create function pg_temp.demo_id(p_n int) returns uuid language sql immutable as
 $$ select ('00000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid $$;
@@ -69,6 +73,19 @@ select 'demo:' || d.tg, 'bot_start', d.source, d.tg, d.username, d.name, now() -
   from (values (9000000001, 'demo_anna',  'Анна',  'reels',   interval '6 days'),
                (9000000008, 'demo_zahar', 'Захар', 'youtube', interval '2 days'))
        as d(tg, username, name, source, age)
+on conflict do nothing;
+
+insert into public.crm_acq_touches (source_ref, kind, source, tg_id, tg_username, name, occurred_at)
+select 'demo:gift:' || d.tg || ':' || d.material, 'gift_claim', d.material, d.tg, d.username, d.name, now() - d.age
+  from (values (9000000001, 'demo_anna',  'Анна',  'replies-guide',   interval '5 days 20 hours'),
+               (9000000002, 'demo_boris', 'Борис', 'leads-table',     interval '7 days'),
+               (9000000004, 'demo_gleb',  'Глеб',  'start-checklist', interval '29 days'),
+               (9000000004, 'demo_gleb',  'Глеб',  'leads-table',     interval '28 days 12 hours'),
+               (9000000004, 'demo_gleb',  'Глеб',  'reports-video',   interval '28 days'),
+               (9000000004, 'demo_gleb',  'Глеб',  'replies-guide',   interval '27 days 12 hours'),
+               (9000000004, 'demo_gleb',  'Глеб',  'replies-video',   interval '27 days'),
+               (9000000004, 'demo_gleb',  'Глеб',  'trial-lesson',    interval '26 days'))
+       as d(tg, username, name, material, age)
 on conflict do nothing;
 
 -- ── orders ──────────────────────────────────────────────────────────────────
@@ -134,6 +151,7 @@ insert into public.crm_lead_tags (tg_id, kind, tag, origin, set_by) values
   (9000000001, 'pain',   'долго отвечаю клиентам', 'manual', 'demo-agent'),
   (9000000001, 'source', 'reels',                  'manual', 'demo-agent'),
   (9000000003, 'stage',  'ждём оплату',            'manual', 'demo-agent'),
+  (9000000003, 'pain',   'теряю заявки',           'manual', 'demo-agent'),
   (9000000008, 'source', 'youtube',                'manual', 'demo-agent')
 on conflict do nothing;
 

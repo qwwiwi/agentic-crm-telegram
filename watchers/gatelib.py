@@ -6,17 +6,20 @@ quoted and printed, never evaluated or passed to a shell.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import time
 import unicodedata
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import List, Optional, Set, Tuple
 
 # Invisible filler that people use for a "blank" Telegram name.
 BLANK_CHARS = "\ufe0e\ufe0f\u200b\u200c\u200d\u2060\u3164\u115f\u1160\uffa0"
 ACK_MAX_CHARS = 60
+# The longest line of one chat with its place in the WAKE line, in bytes.
+ITEM_MAX_BYTES = 1300
 # A closing acknowledgement consists of these words only ...
 CLOSING_WORDS = frozenset(
     "спасибо спасибочки спс благодарю благодарим большое огромное за ответ ответы помощь информацию инфу "
@@ -150,6 +153,36 @@ def exclude_path(env_name: str, default_name: str) -> Path:
     return Path(custom) if custom else Path(__file__).resolve().parent / default_name
 
 
+def report_id(items: List[str]) -> str:
+    """A short stable name of a report. An item is what was reported and when it was delivered before:
+    the same items that were not committed give the same id, a later reminder gets another one."""
+    return hashlib.sha256("\n".join(sorted(items)).encode("utf-8")).hexdigest()[:12]
+
+
+class Room:
+    """What is left of REPORT_MAX while a report is being formed.
+
+    Counted in bytes, which are never fewer than characters, whatever the locale of event-wake.sh.
+    """
+
+    def __init__(self, *fixed: str) -> None:
+        self.left = env_int("REPORT_MAX", 6000) - self._size(fixed)
+        if self.left < ITEM_MAX_BYTES:
+            raise ConfigError("REPORT_MAX is too small, one chat may not fit: set 2000 or more")
+
+    @staticmethod
+    def _size(parts: Tuple[str, ...]) -> int:
+        return sum(len(part.encode("utf-8")) + 2 for part in parts)  # a line end or ", "
+
+    def take(self, *parts: str) -> bool:
+        """Keep place for these texts; False when they do not fit."""
+        size = self._size(parts)
+        if size > self.left:
+            return False
+        self.left -= size
+        return True
+
+
 def load_json(path: Path) -> dict:
     """Read a state file; missing or broken means empty."""
     try:
@@ -175,8 +208,8 @@ def as_int(value: object) -> Optional[int]:
 class State:
     """Two-phase state: a wake is remembered only after it was really delivered.
 
-    Quiet run: saved at once. Wake: written to `.pending`, moved into place by
-    `--commit`, so a wake that could not be injected is repeated on the next run.
+    Quiet run: saved at once. Wake: written to `.pending` with the id of its report, moved
+    into place by `--commit <id>`, so a wake that could not be injected is repeated on the next run.
     """
 
     def __init__(self, name: str) -> None:
@@ -189,21 +222,25 @@ class State:
         """Last committed state."""
         return load_json(self.path)
 
-    def save(self, data: dict, wake: bool) -> None:
-        """Store the result of a run (nothing in a dry run)."""
+    def save(self, data: dict, report: str = "") -> None:
+        """Store the result of a run; `report` is the id of a wake (nothing in a dry run)."""
         if dry_run():
             return
-        if wake:
-            save_json(self.pending, data)
+        if report:
+            save_json(self.pending, dict(data, report=report))
             return
         save_json(self.path, data)
         if self.pending.exists():
             self.pending.unlink()
 
-    def commit(self) -> None:
-        """Make the pending state current."""
-        if not dry_run() and self.pending.exists():
+    def commit(self, report: str = "") -> bool:
+        """Make the pending state current. With an id: of that report only, False when it is another one."""
+        if dry_run():
+            return True
+        if self.pending.exists() and report in ("", load_json(self.pending).get("report")):
             self.pending.replace(self.path)
+            return True
+        return report in ("", self.load().get("report"))
 
     def files(self) -> List[Path]:
         """Committed state and, if present, the pending one."""

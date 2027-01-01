@@ -20,7 +20,7 @@ services:
       retries: 40
     restart: unless-stopped
 
-  # Installs the schema into an empty database, then exits; a second run changes nothing.
+  # Installs the schema into an empty database, or applies the updates to an installed one, then exits.
   schema:
     image: postgres:16
     environment:

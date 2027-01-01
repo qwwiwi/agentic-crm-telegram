@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dm-gate.sh -- cheap check of private messages without a model; the logic lives in dm_gate.py.
 # Usage: dm-gate.sh                          check and print a report
-#        dm-gate.sh --commit                 remember the last report as delivered
+#        dm-gate.sh --commit [<report id>]   remember that report as delivered
 #        dm-gate.sh --dismiss <chat_id>...   stay silent until a new message arrives
 set -euo pipefail
 

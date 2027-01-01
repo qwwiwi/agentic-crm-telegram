@@ -39,6 +39,8 @@ HINTS = {
     "IDEMPOTENCY_KEY_REQUIRED": "запись без Idempotency-Key: ошибка MCP-сервера, сообщи разработчику",
     "BAD_CURSOR": "курсор устарел или от другого запроса: повтори список без cursor/before",
     "RATE_LIMITED": "подожди retry_after_s и повтори один раз, не в цикле",
+    "TEAM_ACCOUNT": "это владелец или сотрудник: карточку не заводим и как лиду не отвечаем",
+    "PERSON_CONFLICT": "этот Telegram id есть у нескольких карточек (details.person_ids): скажи владельцу, сливает он",
     "CRM_UNAVAILABLE": "CRM временно недоступна: повтори весь вызов позже; запись – с тем же idempotency_key",
     # Writes.
     "IDEMPOTENCY_KEY_REUSED": "этот idempotency_key уже был с другими параметрами: для новой записи не передавай ключ",
@@ -261,6 +263,10 @@ class CrmClient:
         return await self._request("GET", f"/crm/v1/persons/{person_id}/notes", params=params or None)
 
     # Writes. `person_id` and path ids must already be validated.
+
+    async def person_from_dm(self, body: dict[str, Any], key: str) -> dict[str, Any]:
+        """POST /crm/v1/persons:from-dm → 201 (opened) or 200 (known) {person_id, created, warnings}."""
+        return await self._write("POST", "/persons:from-dm", body, key)
 
     async def set_status(self, person_id: str, body: dict[str, Any], key: str, if_match: int | None) -> dict[str, Any]:
         """POST /crm/v1/persons/{person_id}/status."""

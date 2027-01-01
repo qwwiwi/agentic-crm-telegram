@@ -2,7 +2,7 @@ import { FUNNEL_STAGES } from './funnel-stages.mjs';
 
 // The words the people behind the links are used to: extend with your own source slugs.
 const sources = { instagram: 'Instagram', reels: 'Reels', youtube: 'YouTube', stories: 'Сторис', site: 'Сайт', ads: 'Реклама',
-  order_only: 'Только заказ', bot: 'Бот' };
+  order_only: 'Только заказ', bot: 'Бот', dm: 'Личка' };
 export const statusTags = { open: { label: 'Открыт', tone: 'neutral' }, bought: { label: 'Купил', tone: 'paid' },
   declined: { label: 'Отказ', tone: 'danger' }, postponed: { label: 'Отложил', tone: 'deferred' }, no_response: { label: 'Нет ответа', tone: 'neutral' } };
 const stageTones = { form: 'neutral', new: 'neutral', talk: 'source', terms: 'source', awaiting: 'waiting',

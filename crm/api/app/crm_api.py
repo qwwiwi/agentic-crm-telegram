@@ -63,7 +63,7 @@ import time
 import urllib.parse
 import uuid
 import weakref
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as dtime
@@ -80,7 +80,7 @@ from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr, SerializerFunct
                       StrictInt, ValidationError, model_serializer, model_validator)
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app import crm_common, crm_funnel, crm_lead_tags, crm_leads, crm_money, db
+from app import crm_common, crm_dm_source, crm_funnel, crm_lead_tags, crm_leads, crm_money, db
 from app.crm_http import _NO_STORE, _guard
 from app.crm_keys import (KEY_RL, SCOPE_LOOKUP, CrmKey, bearer_key, require_any_key,
                           require_key)
@@ -137,7 +137,7 @@ _SCHEME_HOST = re.compile(r"^[a-z][a-z0-9+.-]*://[^/]*")
 _SLASHES = re.compile(r"/{2,}")
 # Route kinds without an id: logged as they are.
 _LABELS = frozenset(f"{_PREFIX}/{p}" for p in (
-    "health", "persons:lookup", "persons", "debts", "model", "openapi.json"))
+    "health", "persons:lookup", "persons:from-dm", "persons", "debts", "model", "openapi.json"))
 
 
 def _normal_path(target: str) -> str:
@@ -501,12 +501,17 @@ class PersonCard(BaseModel):
     manual_note: ManualNote
     ai: Ai
     tags: list[dict[str, Any]] = Field(default_factory=list)
+    # true: the tags could not be read, an empty ``tags`` says nothing about the person.
+    tags_unavailable: bool = False
     # as the list: the ref slug and time of the person's first acquisition
     # touch; ``cold`` = registered (touches / a form), no inbound, no payment.
     acq_source: str | None = None
     first_touch_at: str | None = None
     # every touch of the person, oldest first.
     acq_touches: list[AcqTouch] = Field(default_factory=list)
+    # what brought the person to the DM: a button of the site or the last touch
+    # before their first message; null = unknown.
+    dm_source: crm_dm_source.DmSource | None = None
     cold: bool = False
     reply_debt: ReplyDebt
     timeline_preview: list[PreviewMessage] = Field(default_factory=list)
@@ -1163,6 +1168,18 @@ def _person_tags(tgs: list[int], by_tg: dict[int, list[dict[str, Any]]],
     return sorted(out.values(), key=lambda c: (str(c.get("kind")), str(c.get("tag"))))
 
 
+def _dated(tags: list[dict[str, Any]], contributions: Iterable[dict[str, Any]]
+           ) -> list[dict[str, Any]]:
+    """The card's chips with ``at``, the time the tag was first set: the content map of the
+    MCP server orders the materials a person received by it."""
+    first: dict[tuple[Any, Any], datetime] = {}
+    for r in contributions:
+        at, key = _ts(r.get("created_at")), (r.get("kind"), r.get("tag"))
+        if at is not None:
+            first[key] = min(at, first.get(key, at))
+    return [{**t, "at": _iso(first.get((t.get("kind"), t.get("tag"))))} for t in tags]
+
+
 async def build_card(person_id: str, *, accompaniment: bool = True) -> PersonCard:
     """The card of ``person_id``'s ROOT person. 400 bad id, 404, 503.
 
@@ -1215,13 +1232,15 @@ async def build_card(person_id: str, *, accompaniment: bool = True) -> PersonCar
         unanswered = await _read("dm", db.crm_dm_messages(
             tgs, limit=_UNANSWERED_MAX + 1, author="lead", after=_iso(outbound),
             oldest_first=True))
+    tags_down = False
     try:
         by_tg, direct = await asyncio.wait_for(_tag_rows(tgs, [root]),
                                                crm_lead_tags.READ_TIMEOUT)
     except Exception:  # noqa: BLE001 — tags never break the card (as the read)
         logger.warning("crm: the card's tags are unavailable", exc_info=True)
-        by_tg, direct = {}, {}
-    tags = _person_tags(tgs, by_tg, direct.get(root, []))
+        by_tg, direct, tags_down = {}, {}, True
+    tags = _dated(_person_tags(tgs, by_tg, direct.get(root, [])),
+                  itertools.chain(*by_tg.values(), direct.get(root, [])))
     crm = await crm_state(root)
     # flag off: the key is absent and the function is not called.
     chat = ({"accompaniment_chat": (await accompaniment_of([root]))[root]}
@@ -1270,7 +1289,7 @@ async def build_card(person_id: str, *, accompaniment: bool = True) -> PersonCar
                                 source="ai" if temp else ("crm" if view.cold else None),
                                 at=_str(a.get("ai_updated_at")) if temp else None),
         acq_source=view.source, first_touch_at=_iso(view.first_at), cold=view.cold,
-        acq_touches=_acq_touches(touches),
+        acq_touches=_acq_touches(touches), dm_source=await crm_dm_source.of_person(tgs),
         manual_note=ManualNote(text=_str(a.get("manual_note")),
                                at=_str(a.get("manual_note_at")),
                                by=_int(a.get("manual_note_by"))),
@@ -1282,7 +1301,7 @@ async def build_card(person_id: str, *, accompaniment: bool = True) -> PersonCar
               invoice_sent=a.get("ai_invoice_sent"),
               invoice_sent_at=_str(a.get("ai_invoice_sent_at")),
               declined=a.get("ai_declined"), needs_reply=a.get("ai_needs_reply")),
-        tags=tags,
+        tags=tags, tags_unavailable=tags_down,
         reply_debt=reply,
         timeline_preview=_preview(preview),
         applications=[{"application_id": str(x.get("id")),
@@ -2866,6 +2885,7 @@ EVENT_TIMELINE: dict[str, tuple[str, str]] = {
     "evidence_mismatch": ("touch", "evidence_mismatch"),
     "temperature_set": ("profile", "temperature_set"),
     "primary_contact_set": ("profile", "primary_contact_set"),
+    "person_added": ("source", "person_added"),
 }
 # Journal kinds left out of the timeline with CRM_PAYMENT_LINKS off: the
 # payment events.
@@ -3046,9 +3066,10 @@ ACTION_KINDS: tuple[str, ...] = (
     "note_added", "status_changed", "tag_added", "tag_removed", "next_action_set",
     "next_action_done", "promise_added", "promise_resolved", "contact_reserved",
     "contact_sent", "contact_failed", "contact_confirmed", "temperature_set",
-    "primary_contact_set")
+    "primary_contact_set", "person_added")
 # (timeline kind, type) → label, as _PAYMENT_LABELS; the payment ones come from _label.
 _ACTION_LABELS: dict[tuple[str, str], str] = {
+    ("source", "person_added"): "Открыта карточка человека",
     ("note", "crm"): "Добавлена заметка",
     ("note", "manual"): "Добавлена заметка",
     ("status", "changed"): "Изменён статус",
@@ -3845,9 +3866,9 @@ def _document_ops(doc: dict[str, Any], routes: list[APIRoute],
                 continue
             model, scope = ops.get(route.name, (None, SCOPE_READ))
             if route.name == "health":
-                op["security"] = [{}, {"bearer": [scope]}]
+                op["security"] = [{}, {"bearer": scope.split()}]
             else:
-                op["security"] = [{"bearer": [scope]}]
+                op["security"] = [{"bearer": scope.split()}]
             op["x-required-scope"] = scope
             if model is not None:
                 schema = model.model_json_schema(ref_template="#/components/schemas/{model}")

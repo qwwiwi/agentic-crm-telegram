@@ -455,7 +455,8 @@ async def crm_applications_by_tg_ids(tg_ids: list[int]) -> list[dict[str, Any]]:
 # Sources of «a CRM person's Telegram id» for the DM archive guard (CRM F2,
 # table → (filter, tg column). The waitlist has no numeric tg column (only
 # a free-text handle), its people enter through the other sources. An
-# acquisition touch a bot saw (a bot start, a gift, an order bind) – never a
+# acquisition touch a bot saw (a bot start, a gift, an order bind) or a card opened
+# from the DM (crm_person_from_dm) – never a
 # tg id typed into a signup form – so a person known only by a touch is
 # archived without CRM_PERSON_READS.
 ACQ_TOUCHES_TABLE = "crm_acq_touches"
@@ -463,7 +464,7 @@ _CRM_PERSON_TG_SOURCES: Final[tuple[tuple[str, dict[str, str], str], ...]] = (
     ("crm_applications", {}, "tg_id"),
     ("crm_registrations", {}, "tg_id"),
     ("crm_orders", {"stream": "eq.main"}, "bind_tg"),
-    (ACQ_TOUCHES_TABLE, {"kind": "in.(bot_start,gift_claim,order_bind)"},
+    (ACQ_TOUCHES_TABLE, {"kind": "in.(bot_start,gift_claim,order_bind,dm_contact)"},
      "tg_id"),
 )
 

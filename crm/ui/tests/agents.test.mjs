@@ -120,7 +120,7 @@ test('whole CRM prefix 404 reports feature-off to the page', async () => {
 test('backend card envelope renders nested assignment and registry log without invented people', async () => {
   const card = structuredClone(backend.card);
   card.log[0].payload.note = 'PRIVATE_BODY'; // only allowlisted log fields may reach the markup
-  const ctl = createAgents({ get: async path => path.includes('/actions?') ? [] : card });
+  const ctl = createAgents({ get: async path => path.includes('/actions?') ? backend.actionsAnswer() : card });
   await ctl.select('test');
   assert.equal(ctl.state.cardPhase, 'ready');
   const html = agentsHtml(ctl.state);
@@ -241,7 +241,7 @@ for (const reduced of [false, true]) test(`V1: current card scrolls once after r
     assert.match(root.innerHTML, /crm-agent-card/); calls.push(options);
   } } : null };
   globalThis.window = { matchMedia: () => ({ matches: reduced }) };
-  globalThis.fetch = async path => path.includes('/actions?') ? response([]) : path.endsWith('/old') ? older.promise : path.endsWith('/test') ? newer.promise
+  globalThis.fetch = async path => path.includes('/actions?') ? response(backend.actionsAnswer()) : path.endsWith('/old') ? older.promise : path.endsWith('/test') ? newer.promise
     : response(path.includes('agents:metrics') ? backend.metrics : path.endsWith('/agents') ? backend.registry : { items: [] });
   try {
     await renderCrm(root); await tick(); assert.equal(calls.length, 0);
@@ -270,7 +270,7 @@ test('period race: independently deferred newer period wins reverse completion',
 });
 test('selection race: independently deferred newer agent wins reverse completion', async () => {
   const requests = [];
-  const ctl = createAgents({ get: path => { if (path.includes('/actions?')) return Promise.resolve([]); const d = deferred(); requests.push(d); return d.promise; } });
+  const ctl = createAgents({ get: path => { if (path.includes('/actions?')) return Promise.resolve(backend.actionsAnswer()); const d = deferred(); requests.push(d); return d.promise; } });
   const old = ctl.select('old'), current = ctl.select('test');
   requests[1].resolve(backend.card); await current;
   requests[0].resolve({ ...backend.card, agent: { ...backend.agent, name: 'old' } }); await old;
@@ -285,7 +285,7 @@ async function authHarness(run) {
   let hold = true, logins = 0, unavailable = 0;
   const root = { innerHTML: '', contains: () => true,
     querySelector: sel => ['.crm-agent-layer', '.crm-card'].includes(sel) ? { focus() {}, scrollIntoView: () => scrolls.push(true) } : null };
-  const data = path => path.includes('/actions?') ? [] : path.includes('agents:metrics') ? backend.metrics : path.endsWith('/agents') ? backend.registry
+  const data = path => path.includes('/actions?') ? backend.actionsAnswer() : path.includes('agents:metrics') ? backend.metrics : path.endsWith('/agents') ? backend.registry
     : path.includes('/agents/') ? backend.card : path.endsWith('/1') ? { person_id: '1', display_name: 'PERSONAL_CARD' }
     : { items: [{ person_id: '1', display_name: 'PERSONAL_MARKER' }] };
   globalThis.fetch = path => {
@@ -370,7 +370,7 @@ test('actions feed: fixture, null name, empty, 404 and 503 through API and CRM r
       paths.push(path);
       if (path.includes('/actions?')) return typeof scenario === 'number'
         ? { ok: false, status: scenario, json: async () => ({ error: { code: 'CRM_UNAVAILABLE' } }) }
-        : response(scenario === 'empty' ? [] : backend.actions);
+        : response(backend.actionsAnswer(scenario === 'empty' ? [] : backend.actions));
       return response(path.includes('agents:metrics') ? backend.metrics : path.endsWith('/agents')
         ? backend.registry : path.endsWith('/test') ? backend.card : { items: [] });
     };
@@ -398,11 +398,17 @@ test('actions feed: fixture, null name, empty, 404 and 503 through API and CRM r
   }
 });
 
+test('actions feed: a bare list is not the server answer, the card says it failed', async () => {
+  const ctl = createAgents({ get: async path => path.includes('/actions?') ? [] : backend.card });
+  await ctl.select('test');
+  assert.equal(ctl.state.cardPhase, 'error');
+});
+
 test('actions: close ignores late data and action auth failure clears the CRM', async () => {
   const waiting = deferred();
   const ctl = createAgents({ get: async path => path.includes('/actions?') ? waiting.promise : backend.card });
   const pending = ctl.select('test'); await tick(); ctl.close();
-  waiting.resolve(backend.actions); await pending;
+  waiting.resolve(backend.actionsAnswer(backend.actions)); await pending;
   assert.equal(ctl.state.card, null);
   await authHarness(async h => {
     h.requests.forEach(r => h.settle(r)); h.hold(false); await tick();

@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import queue
 import select
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -76,7 +77,7 @@ class Server:
             self._tool("initdb", "-D", data, "-U", "postgres", "-A", "trust", "--no-locale",
                        "-E", "UTF8", "--no-sync")
             self._tool("pg_ctl", "-D", data, "-l", self._dir / "server.log", "-o",
-                       f"-k {self._dir} -c listen_addresses='' -c fsync=off "
+                       f"-k {shlex.quote(str(self._dir))} -c listen_addresses='' -c fsync=off "
                        "-c max_connections=300", "-w", "start")
             self.dsn = make_conninfo(host=str(self._dir), user="postgres", dbname="postgres")
         self.create(self.template, None)

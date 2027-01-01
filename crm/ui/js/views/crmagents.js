@@ -146,13 +146,12 @@ export function createAgents({ get = path => apiGet(path), onChange = () => {} }
       if (seq !== selection) return;
       if (!card || typeof card !== 'object' || Array.isArray(card) || card.agent?.name !== name) throw new Error('Invalid agent');
       let actions;
-      try { actions = await get(`/api/v1/crm/agents/${encodeURIComponent(name)}/actions?limit=20`); }
+      try { actions = collection(await get(`/api/v1/crm/agents/${encodeURIComponent(name)}/actions?limit=20`), 'actions'); }
       catch (e) {
         if (e instanceof AuthError || isAbortError(e) || e.status !== 404) throw e;
         actions = [];
       }
       if (seq !== selection) return;
-      if (!Array.isArray(actions)) throw new Error('Invalid actions');
       state.card = { ...card, actions }; state.cardPhase = 'ready';
     } catch(e) { if (e instanceof AuthError || seq === selection) handle(e, true); }
     finally { if (seq === selection) onChange(state.cardPhase === 'ready' ? 'card-ready' : undefined); }
