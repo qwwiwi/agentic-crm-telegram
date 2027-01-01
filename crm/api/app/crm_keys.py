@@ -26,6 +26,9 @@ write flag gates writes only, never the key source):
     comma-separated, compared in constant time; an env key keeps working
     until a table row with the SAME name exists (a revoked one included).
 
+The public demo (``CRM_PUBLIC_DEMO``) has neither source: the published key with
+``crm:read`` is the only one, and the key table is never read.
+
 Scopes: ``crm:read``, ``crm:write``,
 ``crm:contact``, ``crm:founder``; ``crm:lookup`` (only ``persons:lookup`` by
 ``tg_id``) and the ``agent:*`` scopes of the background agents on the intake
@@ -48,7 +51,7 @@ from typing import Any
 import httpx
 from fastapi import Request
 
-from app import db, ratelimit
+from app import db, public_demo, ratelimit
 from app.config import settings
 from app.errors import AppError
 
@@ -187,6 +190,12 @@ async def resolve(authorization: str) -> tuple[CrmKey | None, str]:
     if scheme.lower() != "bearer" or not given.strip():
         return None, "UNAUTHORIZED"
     digest = hashlib.sha256(given.strip().encode()).digest()
+    if settings.public_demo:
+        published = hashlib.sha256(settings.public_demo_key.encode()).digest()
+        if not hmac.compare_digest(digest, published):
+            return None, "UNAUTHORIZED"
+        return CrmKey(name=public_demo.KEY_NAME, digest=digest,
+                      scopes=frozenset((SCOPE_READ,))), ""
     env = _env_key(digest)
     # The key table is read whatever CRM_WRITE is – the
     # flag gates writes only. A revoked row always wins over an env key and a

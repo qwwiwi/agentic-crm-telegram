@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import importlib.util
 import itertools
+import json
 import os
 import re
 import socket
@@ -20,13 +21,18 @@ from pathlib import Path
 from types import ModuleType
 
 import httpx
+import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg_pool import PoolTimeout
 
-from tests.pgrest_harness import PgCluster, Server
+from tests.pgrest_harness import PG_BIN, PgCluster, Server
 
 CRM = Path(__file__).resolve().parents[2]
 SEED = CRM / "db" / "seed-demo.sql"
-SITE = CRM / "public-demo" / "site"
+DEPLOY = CRM / "public-demo"
+SITE = DEPLOY / "site"
+API_ROLE, API_PASSWORD = "crm_demo_api", "only_for_this_test"  # not-a-secret: invented for the test
 KEY = "crmkey_public_test_0000000000000000000000"  # not-a-secret: invented for the test
 _BEARER = {"Authorization": f"Bearer {KEY}"}
 _ADDRESSES = itertools.count(1)
@@ -58,27 +64,52 @@ def _copy(server: Server, source: PgCluster) -> PgCluster:
     return PgCluster(server, name)
 
 
+def _as_api(database: PgCluster) -> str:
+    """The address the container of the API gets: the role that only reads."""
+    return make_conninfo(database.dsn, user=API_ROLE, password=API_PASSWORD)
+
+
 @pytest.fixture(scope="module")
 def seeded(server: Server) -> Iterator[PgCluster]:
-    """A demo database nobody connects to: the tests copy it."""
-    database = server.database()
-    _seed(database)
+    """A demo database made by the init script of the container. Nobody connects to it: the
+    tests copy it."""
+    name = f"crm_test_demo_{uuid.uuid4().hex[:12]}"
+    server.create(name, None)
+    parts = conninfo_to_dict(server.dsn)
+    address = {f"PG{key}": str(parts[name_]) for key, name_ in
+               (("HOST", "host"), ("PORT", "port"), ("PASSWORD", "password")) if parts.get(name_)}
+    subprocess.run(["bash", DEPLOY / "db-init.sh"], check=True, capture_output=True, text=True, env={
+        **server.env, **address, "PSQL_BIN": str(PG_BIN / "psql"), "CRM_DB_DIR": str(CRM / "db"),
+        "CRM_DEMO_ROLE_SQL": str(DEPLOY / "api-role.sql"), "CRM_DEMO_API_PASSWORD": API_PASSWORD,
+        "POSTGRES_DB": name, "POSTGRES_USER": str(parts.get("user") or "postgres")})
+    database = PgCluster(server, name)
     yield database
     database.close()
 
 
+def _command(port: int) -> list[str]:
+    """The very command of the image, on this machine and another port."""
+    line = next(line for line in (DEPLOY / "Dockerfile").read_text().splitlines()
+                if line.startswith("CMD "))
+    command = json.loads(line.removeprefix("CMD "))
+    command[0] = sys.executable
+    command[command.index("--host") + 1] = "127.0.0.1"
+    command[command.index("--port") + 1] = str(port)
+    return command
+
+
 @contextlib.contextmanager
-def _api(database: PgCluster, **env: str) -> Iterator[tuple[subprocess.Popen[str], str]]:
-    """``uvicorn app.main:app`` with only the settings given; stops it afterwards."""
+def _api(dsn: str, *flags: str, app: str = "", **env: str) -> Iterator[tuple[subprocess.Popen[str], str]]:
+    """The API as the image starts it, with only the settings given; stops it afterwards.
+    ``app``: another application than the one of the image."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     own = {k: v for k, v in os.environ.items() if not k.startswith("CRM_")}
+    command = [app if app and ":" in part else part for part in _command(port)]
     process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),
-         "--no-proxy-headers"],  # as in the container: only the API itself reads X-Forwarded-For
-        cwd=CRM / "api", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        env={**own, "CRM_DATABASE_URL": database.dsn, "CRM_UI_DIR": str(CRM / "ui"),
+        [*command, *flags], cwd=CRM / "api", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={**own, "CRM_DATABASE_URL": dsn, "CRM_UI_DIR": str(CRM / "ui"),
              "PYTHONDONTWRITEBYTECODE": "1", **env})
     try:
         yield process, f"http://127.0.0.1:{port}"
@@ -122,7 +153,7 @@ def _refused(process: subprocess.Popen[str], url: str) -> str:
 def demo(server: Server, seeded: PgCluster) -> Iterator[tuple[httpx.Client, PgCluster]]:
     """The running public demo and its database."""
     database = _copy(server, seeded)
-    with _api(database, **_demo_env()) as (process, url):
+    with _api(_as_api(database), **_demo_env()) as (process, url):
         _ready(process, url)
         # The API logs every request: unread, a few thousand lines fill the pipe and stop it.
         assert process.stdout is not None
@@ -137,17 +168,40 @@ def demo(server: Server, seeded: PgCluster) -> Iterator[tuple[httpx.Client, PgCl
 
 # ── the API starts on the demo seed only ─────────────────────────────────────
 
+def _fingerprint(database: PgCluster) -> str:
+    from app import pgrest, public_demo
+
+    with psycopg.connect(database.dsn, options=pgrest.session_options(read_only=True)) as conn:
+        return public_demo.fingerprint(conn)
+
+
 @pytest.mark.parametrize("zone", ["UTC", "Pacific/Kiritimati", "America/Anchorage"])
 def test_the_marker_is_a_fresh_seed_in_any_time_zone(server: Server, zone: str) -> None:
     from app import public_demo
 
     database = server.database()
     _seed(database, zone)
-    found = public_demo.fingerprint(database.dsn)
+    found = _fingerprint(database)
     database.close()
     assert found == public_demo.SEED_FINGERPRINT, (
         "the seed or the schema changed: check the demo, then set SEED_FINGERPRINT in "
         f"app/public_demo.py to {found}")
+
+
+@pytest.mark.parametrize("column", ["crm_dm_messages.text", "crm_applications.name", "crm_people.display_name",
+                                    "crm_agents.purpose", "crm_person_links.source_fp"])
+def test_a_text_that_looks_generated_still_counts(server: Server, seeded: PgCluster, column: str) -> None:
+    """A date, a uuid or a hash inside what a person reads is a part of the text, never left out."""
+    table, name = column.split(".")
+    database = _copy(server, seeded)
+    found = set()
+    for text in ("2026-01-01", "2026-02-02", "id 00000000-aaaa-4000-8000-000000000001",
+                 "id 00000000-aaaa-4000-8000-000000000002", "x " + "a" * 32, "x " + "b" * 32):
+        database.sql(f"update {table} set {name} = '{text}' "
+                     f"where ctid = (select min(ctid) from {table})")
+        found.add(_fingerprint(database))
+    database.close()
+    assert len(found) == 6
 
 
 @pytest.mark.parametrize("change", [
@@ -158,23 +212,91 @@ def test_the_marker_is_a_fresh_seed_in_any_time_zone(server: Server, zone: str) 
     "delete from crm_lead_tags where tg_id = 9000000008",
     "insert into crm_api_keys (name, key_sha256, scopes) values ('real', repeat('a', 64), '{crm:write}')",
     "create table my_clients (phone text)",
+    "create table my_clients (phone text); grant select on my_clients to crm_demo_api",
     "insert into crm_acq_touches (source_ref, kind, source, tg_id, occurred_at) "
     "select 'x' || n, 'bot_start', 'x', 100 + n, now() from generate_series(1, 300) n",
 ], ids=["a person more", "a text edited", "an e-mail edited", "a row removed", "a key added",
-        "a table added", "a big table"])
+        "a table added", "a table added and open", "a big table"])
 def test_the_start_is_refused_on_anything_else(server: Server, seeded: PgCluster, change: str) -> None:
     database = _copy(server, seeded)
     database.sql(change)
     database.close()
-    with _api(database, **_demo_env()) as (process, url):
+    # Without the lifespan too: the check is not a hook that a flag of the server may skip.
+    with _api(_as_api(database), "--lifespan", "off", **_demo_env()) as (process, url):
         assert "the database is not the demo seed" in _refused(process, url)
 
 
 def test_the_start_is_refused_on_an_empty_crm(server: Server) -> None:
     database = server.database()
+    subprocess.run([PG_BIN / "psql", database.dsn, "-X", "-q", "-1", "-f", DEPLOY / "api-role.sql"],
+                   check=True, capture_output=True, env={**server.env, "CRM_DEMO_API_PASSWORD": API_PASSWORD})
     database.close()
-    with _api(database, **_demo_env()) as (process, url):
+    with _api(_as_api(database), **_demo_env()) as (process, url):
         assert "the database is not the demo seed" in _refused(process, url)
+
+
+def test_the_owner_of_the_database_is_refused(seeded: PgCluster) -> None:
+    """The password of the owner does not belong in the container that faces the internet."""
+    with _api(seeded.dsn, **_demo_env()) as (process, url):
+        assert "the database role may write" in _refused(process, url)
+
+
+@pytest.mark.parametrize("right", [
+    "grant insert on crm_people to crm_demo_api",
+    "grant execute on function crm_add_note to crm_demo_api",
+    "grant execute on function crm_agent_create to public",
+    "grant create on schema public to crm_demo_api",
+])
+def test_a_role_with_one_right_to_write_is_refused(server: Server, seeded: PgCluster, right: str) -> None:
+    database = _copy(server, seeded)
+    database.sql(right)
+    database.close()
+    with _api(_as_api(database), **_demo_env()) as (process, url):
+        assert "the database role may write" in _refused(process, url)
+
+
+@pytest.mark.parametrize("value", ["false", None])
+def test_the_image_starts_nothing_but_the_demo(seeded: PgCluster, value: str | None) -> None:
+    env = _demo_env()
+    del env["CRM_PUBLIC_DEMO"]
+    with _api(_as_api(seeded), **env, **({"CRM_PUBLIC_DEMO": value} if value else {})) as (process, url):
+        assert "CRM_PUBLIC_DEMO must be true" in _refused(process, url)
+
+
+def test_another_schema_of_the_database_is_never_read(server: Server, seeded: PgCluster) -> None:
+    """Tables of the same names in front of ``public`` by the settings of the database: the check
+    and the pool look at the same place."""
+    database = _copy(server, seeded)
+    database.sql(f"""
+        create schema real;
+        create table real.crm_applications as select * from public.crm_applications;
+        create table real.crm_people as select * from public.crm_people;
+        update real.crm_applications set name = 'Настоящий Человек', email = 'real@person.example';
+        update real.crm_people set display_name = 'Настоящий Человек';
+        grant usage on schema real to {API_ROLE};
+        grant select on all tables in schema real to {API_ROLE};
+        alter database "{database.db}" set search_path = real, public;""")
+    with _api(_as_api(database), **_demo_env()) as (process, url):
+        _ready(process, url)
+        people = httpx.get(f"{url}/api/v1/crm/persons").text
+        assert "Анна Примерова" in people and "Настоящий" not in people
+    database.close()
+
+
+def test_a_database_changed_later_gets_no_new_connection(server: Server, seeded: PgCluster) -> None:
+    from app import pgrest, public_demo
+
+    database = _copy(server, seeded)
+    rest = pgrest.PgRest(_as_api(database), read_only=True, check=public_demo.check_connection)
+    rest.on_connection(public_demo.check_connection)
+    rest.close()
+    database.sql("update crm_applications set email = 'someone@real.example' where tg_id = 9000000002")
+    rest = pgrest.PgRest(_as_api(database), read_only=True, check=public_demo.check_connection)
+    with pytest.raises(PoolTimeout):
+        rest.on_connection(lambda conn: conn.execute("select 1"))
+    assert rest.handle("GET", "/rest/v1/crm_applications", "", "", b"")[0] == 503
+    rest.close()
+    database.close()
 
 
 @pytest.mark.parametrize("name, value", [
@@ -185,18 +307,23 @@ def test_the_start_is_refused_on_an_empty_crm(server: Server) -> None:
     ("CRM_PUBLIC_DEMO_KEY", ""),
     ("CRM_PUBLIC_DEMO_URL", ""),
     ("CRM_PUBLIC_DEMO_DIR", ""),
+    ("CRM_UI_DIR", ""),
+    ("CRM_UI_DIR", str(CRM)),
+    ("CRM_UI_DIR", str(CRM / "ui" / "js")),
 ])
 def test_a_setup_that_is_not_a_demo_is_refused(seeded: PgCluster, name: str, value: str) -> None:
-    with _api(seeded, **{**_demo_env(), name: value}) as (process, url):
+    with _api(_as_api(seeded), **{**_demo_env(), name: value}) as (process, url):
         said = _refused(process, url)
     assert "CRM_PUBLIC_DEMO refused" in said and name in said
-    assert not value or value not in said  # a refusal never prints a setting's value
+    # A refusal never prints a setting's value (the folder of the code is in every traceback).
+    assert not value or name == "CRM_UI_DIR" or value not in said
 
 
 def test_the_demo_is_off_unless_asked_for(server: Server, seeded: PgCluster) -> None:
     database = _copy(server, seeded)  # a normal API runs the linker: it changes its database
-    with _api(database, CRM_UI_PASSWORD="p", CRM_UI_KEY="k") as (process, url):
+    with _api(database.dsn, app="app.main:app", CRM_UI_PASSWORD="p", CRM_UI_KEY="k") as (process, url):
         _ready(process, url)
+        assert httpx.get(f"{url}/health").json() == {"status": "ok"}
         assert httpx.get(f"{url}/api/v1/session").json() == {"signed_in": False}
         assert httpx.get(f"{url}/api/v1/crm/persons").status_code == 401
         for method, path in _expected().PUBLIC_DEMO_ROUTES:
@@ -205,6 +332,61 @@ def test_the_demo_is_off_unless_asked_for(server: Server, seeded: PgCluster) -> 
 
 
 # ── what anybody can do with the running demo ────────────────────────────────
+
+def test_the_health_proves_the_demo_and_its_database(demo: tuple[httpx.Client, PgCluster]) -> None:
+    web, _ = demo
+    assert web.get("/health").json() == {"status": "ok", "public_demo": True}
+    # The healthcheck of the container looks for these very bytes.
+    assert '"public_demo":true' in web.get("/health").text
+    assert "'\\\"public_demo\\\":true'" in (DEPLOY / "docker-compose.yml").read_text()
+    assert web.get("/crm/v1/health").json() == {"ok": True}
+    assert web.get("/crm/v1/health", headers=_BEARER).json()["db"] == "ok"
+
+
+def test_the_screen_is_its_page_styles_and_scripts_only(demo: tuple[httpx.Client, PgCluster]) -> None:
+    web, _ = demo
+    files = [path.relative_to(CRM / "ui").as_posix() for path in (CRM / "ui").rglob("*") if path.is_file()]
+    served = {path for path in files if web.get(f"/ui/{path}", headers=_visitor()).status_code == 200}
+    assert served == {path for path in files if path == "index.html" or path.startswith(("css/", "js/"))}
+    assert "package.json" in files
+
+
+def test_no_hidden_file_is_served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from app import ui
+    from app.config import settings
+
+    for path in (".env", "js/.env", "js/.hidden/a.js", "js/.a.js", "keys/a.js", "js/a.js", "js/a.js.bak"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("x")
+    web = Starlette()
+    web.mount("/ui", ui._Files(directory=tmp_path, html=True))
+
+    def served() -> set[str]:
+        with TestClient(web) as client:
+            return {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()
+                    and client.get(f"/ui/{p.relative_to(tmp_path).as_posix()}").status_code == 200}
+
+    assert len(served()) == 7  # a CRM of your own: as before
+    monkeypatch.setattr(settings, "public_demo", True)
+    assert served() == {"js/a.js"}
+
+
+def test_the_contract_offers_no_write(demo: tuple[httpx.Client, PgCluster]) -> None:
+    web, _ = demo
+    headers = {**_BEARER, **_visitor()}
+    document = web.get("/crm/v1/openapi.json", headers=headers).json()
+    offered = {(method.upper(), path) for path, item in document["paths"].items() for method in item}
+    expected = _expected()
+    readable = {(method, path) for method, path, opens in expected.ROUTES if path.startswith("/crm/v1/") and (
+        opens in (expected.READ, expected.DETAILS) or isinstance(opens, tuple) and expected.READ in opens)}
+    assert offered == readable
+    assert "writes" not in document["info"]["description"]
+    model = web.get("/crm/v1/model", headers=headers).json()
+    assert model["write_api"] is False and model["contact"]["enabled"] is False
+
 
 def test_the_screen_opens_without_a_password(demo: tuple[httpx.Client, PgCluster]) -> None:
     web, _ = demo
@@ -246,58 +428,103 @@ def test_the_public_key_reads_and_does_nothing_else(demo: tuple[httpx.Client, Pg
             seen.add("refused")
     assert seen == {"read", "refused"}
     # Neither a read nor a refused write left a trace: the API would start on this database again.
-    assert public_demo.fingerprint(database.dsn) == public_demo.SEED_FINGERPRINT
+    assert _fingerprint(database) == public_demo.SEED_FINGERPRINT
 
 
-def test_the_database_itself_refuses_a_write(server: Server, seeded: PgCluster) -> None:
-    """Even a key that may write (added by hand, past the start check) changes nothing."""
+def test_no_other_key_opens_anything(server: Server, seeded: PgCluster) -> None:
+    """The keys of the database are not asked: neither a second key nor more rights for the
+    published one come from there."""
     database = _copy(server, seeded)
     other = "crmkey_test_written_by_hand"
-    with _api(database, **_demo_env()) as (process, url):
+    with _api(_as_api(database), **_demo_env()) as (process, url):
         _ready(process, url)
-        digest = hashlib.sha256(other.encode()).hexdigest()
-        database.sql("insert into crm_api_keys (name, key_sha256, scopes) values "
-                     f"('hand', '{digest}', '{{crm:read,crm:write}}')")
-        auth = {"Authorization": f"Bearer {other}"}
-        person = httpx.get(f"{url}/crm/v1/persons", headers=auth).json()["items"][0]["person_id"]
-        notes = database.value("select count(*) from crm_events")
-        answer = httpx.post(f"{url}/crm/v1/persons/{person}/notes", json={"body": "x", "kind": "summary"},
-                            headers={**auth, "Idempotency-Key": str(uuid.uuid4())})
-    assert answer.status_code >= 400, answer.text
-    assert database.value("select count(*) from crm_events") == notes
+        for name, key in (("hand", other), ("public-demo", KEY)):
+            digest = hashlib.sha256(key.encode()).hexdigest()
+            database.sql("insert into crm_api_keys (name, key_sha256, scopes) values "
+                         f"('{name}', '{digest}', '{{crm:read,crm:write,crm:founder}}')")
+        answer = httpx.get(f"{url}/crm/v1/persons", headers={"Authorization": f"Bearer {other}"})
+        assert answer.status_code == 401 and answer.json()["error"]["code"] == "UNAUTHORIZED"
+        person = httpx.get(f"{url}/crm/v1/persons", headers=_BEARER).json()["items"][0]["person_id"]
+        for path in (f"/crm/v1/persons/{person}/notes", "/crm/v1/agents"):
+            refused = httpx.post(url + path, json={"body": "x", "kind": "summary", "name": "x"},
+                                 headers={**_BEARER, "Idempotency-Key": str(uuid.uuid4())})
+            assert refused.status_code == 403 and refused.json()["error"]["code"] == "FORBIDDEN_SCOPE"
+        process.kill()
+        log = process.communicate(timeout=30)[0]
+    # A refused write is an everyday thing here: no error, no try to write it into the audit.
+    assert "403" in log and "ERROR" not in log and "audit" not in log
     database.close()
 
 
-def test_one_visitor_cannot_use_up_the_limit_of_the_others(demo: tuple[httpx.Client, PgCluster]) -> None:
-    """The key is one for everybody: 60 a minute are counted per address, the screen's reads too."""
-    web, _ = demo
-    # The proxy appends the real address: what the visitor wrote before it is not believed.
-    greedy = [{**_BEARER, "X-Forwarded-For": f"10.0.0.{n % 200}, 203.0.113.7"} for n in range(61)]
-    answers = [web.get("/crm/v1/model", headers=headers).status_code for headers in greedy]
-    assert answers == [200] * 60 + [429]
-    assert web.get("/api/v1/crm/model", headers={"X-Forwarded-For": "203.0.113.7"}).status_code == 429
-    other = {"X-Forwarded-For": "203.0.113.8"}
-    assert web.get("/crm/v1/model", headers={**_BEARER, **other}).status_code == 200
-    assert web.get("/api/v1/crm/model", headers=other).status_code == 200
+def test_the_role_of_the_api_cannot_write(seeded: PgCluster) -> None:
+    """Without the read-only session: the role itself has no right to change anything."""
+    with psycopg.connect(_as_api(seeded), autocommit=True,
+                         options="-c default_transaction_read_only=on") as conn:
+        conn.execute("set default_transaction_read_only = off")
+        assert conn.execute("show transaction_read_only").fetchone() == ("off",)
+
+        def refused(statement: str) -> None:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(statement)
+
+        tables = [row[0] for row in conn.execute(
+            "select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'")]
+        assert len(tables) > 40
+        for table in tables:
+            refused(f"insert into {table} default values")
+            refused(f"delete from {table}")
+            refused(f"truncate {table}")
+            column = conn.execute("select attname from pg_attribute where attrelid = %s::regclass "
+                                  "and attnum > 0 and attidentity = '' and attgenerated = ''", (table,)).fetchone()
+            assert column
+            refused(f'update {table} set "{column[0]}" = null')
+        for statement in ("create table mine (x int)", "create temp table mine (x int)", "create schema mine",
+                          "create role mine", "select nextval('crm_events_id_seq')", "select lo_create(0)",
+                          "select lo_from_bytea(0, 'x')", "select pg_read_file('PG_VERSION')",
+                          "copy crm_people to program 'true'", "alter role crm_demo_api createdb",
+                          "select crm_add_note(null, '{}', '{}')", "select crm_record_order_payment("
+                          "null, 1, now(), 'x', 1, 'x')", "select crm_gc(interval '1 day')"):
+            refused(statement)
+        opened = conn.execute(
+            "select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace "
+            "and p.provolatile = 'v' and has_function_privilege(p.oid, 'execute')").fetchall()
+        assert opened == []
 
 
-def test_an_ipv6_visitor_is_its_whole_network(demo: tuple[httpx.Client, PgCluster]) -> None:
-    web, _ = demo
+def test_a_busy_database_answers_soon_and_recovers(server: Server, seeded: PgCluster) -> None:
+    """Nobody waits for a connection longer than about two seconds, and no query lives longer than five."""
+    database = _copy(server, seeded)
+    with _api(_as_api(database), **_demo_env(), CRM_DATABASE_POOL="1") as (process, url):
+        _ready(process, url)
+        with psycopg.connect(database.dsn) as holder:
+            holder.execute("lock table crm_agents in access exclusive mode")
+            answers: list[tuple[int, float]] = []
 
-    def ask(address: str) -> int:
-        return web.get("/crm/v1/model", headers={**_BEARER, "X-Forwarded-For": address}).status_code
+            def ask() -> None:
+                started = time.monotonic()
+                code = httpx.get(f"{url}/crm/v1/agents", headers=_BEARER, timeout=30).status_code
+                answers.append((code, time.monotonic() - started))
 
-    assert [ask(f"2001:db8:0:1::{n:x}") for n in range(1, 62)] == [200] * 60 + [429]
-    assert ask("2001:db8:0:2::1") == 200
+            threads = [threading.Thread(target=ask) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        assert {code for code, _ in answers} == {503}
+        took = sorted(seconds for _, seconds in answers)
+        assert took[4] < 4 and took[5] < 8, took
+        assert httpx.get(f"{url}/crm/v1/agents", headers=_BEARER).status_code == 200
+    database.close()
 
 
-def test_a_flood_of_addresses_does_not_shut_out_a_new_visitor(demo: tuple[httpx.Client, PgCluster]) -> None:
-    """The limiter keeps 5000 counters: when they are all taken the oldest goes, nobody is refused."""
-    web, _ = demo
-    for n in range(5001):
-        web.get("/crm/v1/model", headers={"X-Forwarded-For": f"10.{n // 250}.{n % 250}.1"})
-    newcomer = {**_BEARER, "X-Forwarded-For": "203.0.113.200"}
-    assert web.get("/crm/v1/model", headers=newcomer).status_code == 200
+def test_the_web_server_never_reads_a_forwarded_address(seeded: PgCluster) -> None:
+    """The command of the image: who asks is decided by the API, and here no proxy is trusted."""
+    env = {**_demo_env(), "TRUSTED_PROXY_IPS": ""}
+    with _api(_as_api(seeded), **env) as (process, url), httpx.Client(base_url=url) as web:
+        _ready(process, url)
+        codes = [web.get("/crm/v1/model", headers={**_BEARER, "X-Forwarded-For": f"203.0.113.{n}"}).status_code
+                 for n in range(61)]
+    assert codes == [200] * 60 + [429]
 
 
 # ── the page for agents ──────────────────────────────────────────────────────

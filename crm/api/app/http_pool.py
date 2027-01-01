@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from app import pgrest
+from app import pgrest, public_demo
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -63,13 +63,18 @@ def _no_cookie_jar() -> http.cookiejar.CookieJar:
     return http.cookiejar.CookieJar(policy=_RejectAllCookies())
 
 
+def database() -> pgrest.PgRest:
+    """The pool of this process with the settings of the application."""
+    return pgrest.shared(settings.database_url, size=settings.database_pool,
+                         read_only=settings.public_demo,
+                         check=public_demo.check_connection if settings.public_demo else None)
+
+
 def _new_client(timeout: float,
                 transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
     """Construct a pool client (factored out so tests can inject a transport)."""
     if transport is None and not settings.postgrest_url:
-        transport = pgrest.PgRestTransport(
-            pgrest.shared(settings.database_url, size=settings.database_pool,
-                          read_only=settings.public_demo))
+        transport = pgrest.PgRestTransport(database())
     return httpx.AsyncClient(
         timeout=timeout, limits=_LIMITS, cookies=_no_cookie_jar(), transport=transport,
     )

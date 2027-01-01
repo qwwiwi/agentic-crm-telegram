@@ -21,8 +21,9 @@ import asyncio
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import parse_qsl
 
 import httpx
@@ -36,6 +37,12 @@ _COMPARE = {"eq": "=", "neq": "<>", "lt": "<", "lte": "<=", "gt": ">", "gte": ">
 _STATUS = {"23505": 409, "23503": 409, "42501": 403, "42P01": 404, "42883": 404}
 # A runaway query never holds a connection longer than this.
 _STATEMENT_TIMEOUT_MS = 60_000
+_POOL_WAIT_S = 15.0
+# The public demo (read_only) is open to anybody: a query and the wait for a connection are short.
+_DEMO_STATEMENT_TIMEOUT_MS = 5_000
+_DEMO_POOL_WAIT_S = 2.0
+
+_T = TypeVar("_T")
 
 
 class BadRequest(ValueError):
@@ -159,14 +166,25 @@ def _argument(value: Any, kind: str) -> sql.Composable:
     return sql.Literal(str(value))
 
 
+def session_options(*, read_only: bool) -> str:
+    """The settings of a connection of the pool; ``read_only`` is the public demo. They win over
+    the settings of the address, the role and the database."""
+    if not read_only:
+        return f"-c timezone=UTC -c statement_timeout={_STATEMENT_TIMEOUT_MS}"
+    return (f"-c timezone=UTC -c statement_timeout={_DEMO_STATEMENT_TIMEOUT_MS}"
+            " -c default_transaction_read_only=on -c search_path=pg_catalog,public,pg_temp")
+
+
 class PgRest:
     """The request handler over a connection pool (blocking: called from threads)."""
 
-    def __init__(self, dsn: str, *, size: int = 10, read_only: bool = False) -> None:
+    def __init__(self, dsn: str, *, size: int = 10, read_only: bool = False,
+                 check: Callable[[psycopg.Connection], None] | None = None) -> None:
+        # ``check`` sees every new connection first; when it raises, nobody gets that connection.
         self._pool = ConnectionPool(
-            dsn, min_size=1, max_size=size, open=False, timeout=15.0,
-            kwargs={"options": f"-c timezone=UTC -c statement_timeout={_STATEMENT_TIMEOUT_MS}"
-                    + (" -c default_transaction_read_only=on" if read_only else "")})
+            dsn, min_size=1, max_size=size, open=False, configure=check,
+            timeout=_DEMO_POOL_WAIT_S if read_only else _POOL_WAIT_S,
+            kwargs={"options": session_options(read_only=read_only)})
         self._lock = threading.Lock()
         self._opened = False
         self._functions: dict[str, list[_Function]] = {}
@@ -180,6 +198,12 @@ class PgRest:
             if not self._opened:
                 self._pool.open()
                 self._opened = True
+
+    def on_connection(self, work: Callable[[psycopg.Connection], _T]) -> _T:
+        """``work`` on a connection of the pool. Raises what it raises and ``PoolTimeout``."""
+        self._open()
+        with self._pool.connection() as conn:
+            return work(conn)
 
     def _run(self, query: sql.Composable) -> str | None:
         with self._pool.connection() as conn:
@@ -320,12 +344,13 @@ _shared: PgRest | None = None
 _shared_lock = threading.Lock()
 
 
-def shared(dsn: str, *, size: int = 10, read_only: bool = False) -> PgRest:
+def shared(dsn: str, *, size: int = 10, read_only: bool = False,
+           check: Callable[[psycopg.Connection], None] | None = None) -> PgRest:
     """The one handler (one pool) of this process."""
     global _shared
     with _shared_lock:
         if _shared is None:
-            _shared = PgRest(dsn, size=size, read_only=read_only)
+            _shared = PgRest(dsn, size=size, read_only=read_only, check=check)
         return _shared
 
 

@@ -82,11 +82,17 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+# What the public demo serves of the folder: the page, its styles and its scripts.
+_PUBLIC_FILE = re.compile(r"\.|index\.html|css/[\w-]+\.css|js/([\w-]+/)*[\w-]+\.m?js", re.ASCII)
+
+
 class _Files(StaticFiles):
     """The static files with a strict content policy; a changed file is seen at once."""
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         """One file, never cached without a revalidation."""
+        if settings.public_demo and not _PUBLIC_FILE.fullmatch(path):
+            raise HTTPException(404)
         response = await super().get_response(path, scope)
         response.headers.update({"Cache-Control": "no-cache", "Content-Security-Policy": CSP,
                                  "X-Content-Type-Options": "nosniff",

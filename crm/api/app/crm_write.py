@@ -101,7 +101,10 @@ def _person_of(request: Request) -> str | None:
 
 async def _audit(request: Request, template: str, status: int, code: str | None,
                  started: float) -> None:
-    """One ``crm_audit`` row; a failure is logged loudly, the answer stands."""
+    """One ``crm_audit`` row; a failure is logged loudly, the answer stands. None in the
+    public demo: its database takes no writes, and every write there is refused anyway."""
+    if settings.public_demo:
+        return
     try:
         await db.crm_people_rpc("crm_audit_add", {"p_row": {
             "key_name": request.state.crm_key, "method": request.method, "route": template,

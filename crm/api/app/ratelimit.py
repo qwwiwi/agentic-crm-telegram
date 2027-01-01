@@ -2,9 +2,10 @@
 
 - Every key is pruned against its own window.
 - The number of keys is capped. When the table is full of live keys, a new key counts
-  as limited (fail closed) instead of being tracked or let through. The public demo
-  drops the oldest key instead: there is nothing to guess, and a flood of addresses
-  must not shut other visitors out.
+  as limited (fail closed) instead of being tracked or let through. In the public demo
+  a new key is then let through uncounted: there is nothing to guess, a flood of addresses
+  must not shut other visitors out, and the limit of the whole demo (``app.public_gate``)
+  still holds. Nobody's counter is ever dropped to make room.
 - ``PUBLIC_RL_ENABLED=false`` is the emergency switch that turns the limits off, except
   buckets opened with ``mandatory=True``: authentication stays limited.
 
@@ -67,7 +68,7 @@ class Limiter:
         self.lock = threading.Lock()
         self.last_sweep = 0.0
         self._max_keys = max_keys
-        self.evict_oldest = False
+        self.admit_untracked = False
 
     def _cap(self) -> int:
         return _MAX_KEYS if self._max_keys is None else self._max_keys
@@ -91,11 +92,6 @@ class Limiter:
             return True
         if (now - self.last_sweep) >= _SWEEP_INTERVAL_SECONDS:
             self._sweep_locked(now, keep)
-        while self.evict_oldest and len(self.hits) + new > self._cap():
-            oldest = next((key for key in self.hits if key not in keep), None)
-            if oldest is None:
-                break
-            del self.hits[oldest]
         return len(self.hits) + new <= self._cap()
 
     def rate_limited(self, key: str, limit: int, window: float = 60.0, *,
@@ -132,11 +128,14 @@ class Limiter:
             # checked buckets (an all-expired one is empty, yet recorded below).
             if missing and not self._room_locked(
                     now, len(missing), frozenset(key for key, _ in checks)):
-                return True
+                if not self.admit_untracked:
+                    return True
+                missing = []
             for key in missing:
                 self.hits[key] = _Bucket(window=window)
             for key, _ in checks:
-                self.hits[key].hits.append(now)
+                if key in self.hits:
+                    self.hits[key].hits.append(now)
             return False
 
     def over_limit(self, key: str, limit: int, window: float = 60.0, *,
@@ -251,10 +250,10 @@ _group_ipv6 = False
 
 def configure_public_demo(on: bool) -> None:
     """The limits of the public demo: one IPv6 /64 is one client (a visitor holds all of
-    it), and a full table forgets its oldest key instead of refusing new ones."""
+    it), and a full table lets a new key through uncounted instead of refusing it."""
     global _group_ipv6
     _group_ipv6 = on
-    _default.evict_oldest = on
+    _default.admit_untracked = on
 
 
 def _client_of(address: str) -> str:

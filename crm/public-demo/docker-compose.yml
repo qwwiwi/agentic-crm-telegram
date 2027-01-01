@@ -3,6 +3,14 @@
 # HTTPS proxy in front (Caddyfile). The database lives in memory: every start seeds it again.
 name: crm-demo
 
+# No rights beyond the user of the container, a read-only file system, a share of the processor.
+x-limits: &limits
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  pids_limit: 100
+  restart: unless-stopped
+
 x-logging: &logging
   driver: json-file
   options:
@@ -11,11 +19,16 @@ x-logging: &logging
 
 services:
   db:
+    <<: *limits
     image: postgres:16-alpine
+    # The user postgres of this image: the container never runs as root and needs no capability.
+    user: "70:70"
     environment:
       POSTGRES_DB: crm
       POSTGRES_USER: crm
       POSTGRES_PASSWORD: ${CRM_DEMO_DB_PASSWORD:?set CRM_DEMO_DB_PASSWORD in .env}
+      # Of the role the API connects as (api-role.sql).
+      CRM_DEMO_API_PASSWORD: ${CRM_DEMO_API_PASSWORD:?set CRM_DEMO_API_PASSWORD in .env}
     # Small on purpose: everything, the data included, counts against the memory limit.
     command:
       - postgres
@@ -36,10 +49,13 @@ services:
       - -c
       - fsync=off
     tmpfs:
-      - /var/lib/postgresql/data:size=160m
+      - /var/lib/postgresql/data:size=160m,uid=70,gid=70,mode=0700
+      - /var/run/postgresql:size=1m,uid=70,gid=70,mode=0775
+      - /tmp:size=16m
     volumes:
       - ../db:/db:ro
-      # Runs on an empty data folder, which here is every start: schema and invented people.
+      - ./api-role.sql:/crm-demo/api-role.sql:ro
+      # Runs on an empty data folder, which here is every start: schema, invented people, the role.
       - ./db-init.sh:/docker-entrypoint-initdb.d/10-crm-demo.sh:ro
     healthcheck:
       # Over TCP: while the init scripts run the server listens on the socket only.
@@ -48,16 +64,18 @@ services:
       timeout: 3s
       retries: 40
     mem_limit: 256m
-    restart: unless-stopped
+    cpus: 0.5
     logging: *logging
 
   api:
+    <<: *limits
     image: crm-demo-api
     build:
       context: ..
       dockerfile: public-demo/Dockerfile
     environment:
-      CRM_DATABASE_URL: postgresql://crm:${CRM_DEMO_DB_PASSWORD}@db:5432/crm
+      # The role that only reads; the password of the owner stays in the container of the database.
+      CRM_DATABASE_URL: postgresql://crm_demo_api:${CRM_DEMO_API_PASSWORD}@db:5432/crm
       CRM_DATABASE_POOL: "5"
       CRM_PUBLIC_DEMO: "true"
       CRM_PUBLIC_DEMO_KEY: ${CRM_PUBLIC_DEMO_KEY:?set CRM_PUBLIC_DEMO_KEY in .env}
@@ -74,12 +92,15 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
+      # Healthy = the public mode is on and the database was found to be the demo seed.
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8000/health | grep -q '\"public_demo\":true'"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 20
+    tmpfs:
+      - /tmp:size=16m
     mem_limit: 300m
-    restart: unless-stopped
+    cpus: 0.75
     logging: *logging
 
 networks:
