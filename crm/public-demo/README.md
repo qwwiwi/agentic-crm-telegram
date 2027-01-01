@@ -9,7 +9,7 @@
 - **Данные.** Проверка идёт при загрузке кода, до первого ответа, и повторяется на каждом новом соединении с базой. Схема `public` закреплена: другую схему той же базы API не читает.
 - **Ключ.** Подходит только открытый ключ из настроек, право у него одно – `crm:read`. Ключи в базе сервер не ищет.
 - **База.** API входит ролью `crm_demo_api` (`api-role.sql`): чтение таблиц и функции чтения, больше ничего. С ролью, которая может писать, сервер не запустится. Сеанс вдобавок только для чтения. Пароль владельца базы есть только у контейнера базы.
-- **Нагрузка.** На посетителя – 60 запросов с ключом и 300 всего в минуту, на всех вместе – 3000. Одновременно выполняются 16 запросов, ещё 128 ждут до 3 секунд, дальше `503`. Запрос живёт не дольше 10 секунд, соединения с базой ждёт 2 секунды. Числа – в `crm/api/app/public_gate.py` и `crm/api/app/pgrest.py`.
+- **Нагрузка.** На посетителя – 60 запросов с ключом и 300 всего в минуту, на всех вместе – 3000. Сеть IPv6 `/56` – один посетитель. Неизвестные адреса и `/health` считаются отдельно, с теми же числами, и общий предел не тратят; у проверки самого контейнера свой счёт. Одновременно выполняются 16 запросов, ещё 128 ждут до 3 секунд, дальше `503`. Запрос живёт не дольше 10 секунд, соединения с базой ждёт 2 секунды. Числа – в `crm/api/app/public_gate.py` и `crm/api/app/pgrest.py`.
 - **Файлы.** Раздаются только страница, стили и скрипты экрана из этой сборки.
 - **Образ.** Без `CRM_PUBLIC_DEMO=true` не запускается. `/health` отвечает `ok`, только когда открытый режим включён и база проверена не больше 10 секунд назад.
 
@@ -27,7 +27,7 @@
 | `api-role.sql` | роль `crm_demo_api`: только чтение |
 | `reset.sh` | запуск и перезапуск с чистыми данными, для рук и cron |
 | `.env.example` | имена настроек |
-| `Caddyfile` | блоки для прокси |
+| `Caddyfile` | блок сайта для прокси |
 | `site/` | текст страницы для агента и её оформление |
 
 ## Настройки
@@ -46,26 +46,28 @@
 
 Нужны Linux с Docker (Compose 2.17 или новее) и Caddy, запись DNS `crm-demo.edgelab.space` на этот сервер **без** промежуточного CDN: иначе все посетители придут с адресов CDN и разделят один лимит.
 
+Все шаги выполняйте по порядку в одном сеансе root: откройте его командой `sudo -i` и не закрывайте до конца.
+
 1. Код:
 
 ```bash
-sudo git clone https://github.com/qwwiwi/agentic-crm-telegram.git /opt/crm-demo
-sudo chmod -R a+rX /opt/crm-demo/crm/db /opt/crm-demo/crm/public-demo/db-init.sh /opt/crm-demo/crm/public-demo/api-role.sql
+git clone https://github.com/qwwiwi/agentic-crm-telegram.git /opt/crm-demo
+chmod -R a+rX /opt/crm-demo/crm/db /opt/crm-demo/crm/public-demo/db-init.sh /opt/crm-demo/crm/public-demo/api-role.sql
 cd /opt/crm-demo/crm/public-demo
 ```
 
 `chmod` нужен, если у root строгий `umask`: эти файлы читает пользователь `postgres` внутри контейнера.
 
-2. Настройки с новыми паролями и ключом:
+2. Настройки. Обязательны три: `CRM_DEMO_DB_PASSWORD`, `CRM_DEMO_API_PASSWORD` и `CRM_PUBLIC_DEMO_KEY`. Команда создаст `.env` с новыми значениями, а готовый файл не перезапишет:
 
 ```bash
-sudo sh -c 'umask 077; set -C; printf "CRM_DEMO_DB_PASSWORD=%s\nCRM_DEMO_API_PASSWORD=%s\nCRM_PUBLIC_DEMO_KEY=crmkey_public_%s\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env'
+(umask 077; set -C; printf "CRM_DEMO_DB_PASSWORD=%s\nCRM_DEMO_API_PASSWORD=%s\nCRM_PUBLIC_DEMO_KEY=crmkey_public_%s\n" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env)
 ```
 
 3. Образ и запуск:
 
 ```bash
-sudo docker compose build && sudo ./reset.sh
+docker compose build && ./reset.sh
 ```
 
 `reset.sh` работает только с проектом `crm-demo` из этой папки на местном Docker. Нашёл контейнеры `crm-demo` из другой папки – ничего не остановит и выйдет с ошибкой.
@@ -87,16 +89,16 @@ for i in $(seq 61); do curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-
 curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-For: 203.0.113.2' http://127.0.0.1:8622/api/v1/crm/model
 ```
 
-6. Прокси: перенесите оба блока из `Caddyfile` в конфигурацию Caddy (обычно `/etc/caddy/Caddyfile`). Блок сайта – в любое место. Общие настройки со сроками чтения – в самое начало, а если такой блок уже есть, строки впишите в него. Они действуют на все сайты этого Caddy: `read_body 30s` оборвёт долгую загрузку файла у соседа. Есть такой сайт – не берите эту строку, медленный запрос к демо сервер оборвёт сам. Затем:
+6. Прокси: добавьте блок сайта из `Caddyfile` в конец конфигурации Caddy (обычно `/etc/caddy/Caddyfile`). Он действует только на этот сайт: соседние сайты и общие настройки не меняются. Тело запроса – не больше 64 КБ, Caddy его не копит. Медленный запрос обрывает сам API через 10 секунд, и Caddy закрывает соединение. Затем:
 
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+caddy validate --config /etc/caddy/Caddyfile
+systemctl reload caddy
 ```
 
 7. Снаружи: `curl -fsS https://crm-demo.edgelab.space/agent.md`, затем откройте `https://crm-demo.edgelab.space` в браузере и на телефоне.
 
-8. Ночной перезапуск, `sudo crontab -e` (04:30 по часам сервера):
+8. Ночной перезапуск, `crontab -e` (04:30 по часам сервера):
 
 ```text
 30 4 * * * /opt/crm-demo/crm/public-demo/reset.sh 2>&1 | logger -t crm-demo
@@ -106,31 +108,31 @@ sudo systemctl reload caddy
 
 ## Обновить и откатить
 
-Перед обновлением запомните коммит и сохраните образ:
+Тоже в сеансе root (`sudo -i`). Перед обновлением запомните коммит и сохраните образ:
 
 ```bash
 cd /opt/crm-demo && git rev-parse HEAD
-sudo git switch main && sudo git pull
-sudo chmod -R a+rX crm/db crm/public-demo/db-init.sh crm/public-demo/api-role.sql
-cd crm/public-demo && sudo docker compose build && sudo ./reset.sh
+git switch main && git pull
+chmod -R a+rX crm/db crm/public-demo/db-init.sh crm/public-demo/api-role.sql
+cd crm/public-demo && docker compose build && ./reset.sh
 ```
 
-Перезапускать нужно всё, а не только API: схема и демо-данные ставятся при старте базы, и новый API на старой базе не запустится. Поэтому после `git pull` всегда сразу `build` и `reset.sh`.
+**База и API перезапускаются только вместе, через `reset.sh`.** Схема и демо-данные ставятся при старте базы, и новый API на старой базе не запустится. Базу работающего демо не меняйте: уже открытое соединение API покажет изменённые данные. Поэтому после `git pull` всегда сразу `build` и `reset.sh`.
 
-Откат: в `/opt/crm-demo` выполните `sudo git checkout <прежний коммит>` и тот же `chmod`, затем `sudo docker compose build && sudo ./reset.sh` в `crm/public-demo`. Данных для восстановления нет: база каждый раз создаётся заново.
+Откат: в `/opt/crm-demo` выполните `git checkout <прежний коммит>` и тот же `chmod`, затем `docker compose build && ./reset.sh` в `crm/public-demo`. Данных для восстановления нет: база каждый раз создаётся заново.
 
 ## Убрать
 
 ```bash
-cd /opt/crm-demo/crm/public-demo && sudo docker compose -p crm-demo down
+cd /opt/crm-demo/crm/public-demo && docker compose -p crm-demo down
 ```
 
 Затем уберите блок из Caddyfile, перезагрузите Caddy и строку из crontab.
 
 ## Сменить ключ
 
-Замените `CRM_PUBLIC_DEMO_KEY` в `.env` и выполните `sudo ./reset.sh`. Страница покажет новый ключ сама, прежний перестанет работать.
+Замените `CRM_PUBLIC_DEMO_KEY` в `.env` и выполните `./reset.sh` от root. Страница покажет новый ключ сама, прежний перестанет работать.
 
 ## Место на диске
 
-Образ базы `postgres:16-alpine` и образ API на `python:3.12-alpine`. После сборки кэш можно убрать: `sudo docker builder prune`.
+Образ базы `postgres:16-alpine` и образ API на `python:3.12-alpine`. После сборки кэш можно убрать: `docker builder prune`.
