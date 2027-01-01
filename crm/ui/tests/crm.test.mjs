@@ -1128,3 +1128,20 @@ test('dm toggle: existing last-message date appears without rendering history', 
   assert.ok(html.includes('<small class="crm-dm-date">' + formatCrmDate(date) + '</small>'));
   assert.doesNotMatch(html, /<dialog|crm-dm-thread/);
 });
+test('timeline: sent terms and a tag of a known kind are shown in Russian, not by their code', () => {
+  const at = '2026-11-03T10:20:00Z';
+  const html = timelineHtml([
+    { kind: 'touch', type: 'terms_sent', at, data: { direction: 'outbound' }, label: null },
+    { kind: 'tag', type: 'tag_added', at, data: { kind: 'stage', tag: 'paid', actor_kind: 'agent' }, label: null },
+    { kind: 'tag', type: 'tag_added', at, data: { kind: 'custom', tag: 'paid' }, label: null },
+  ]);
+  assert.match(html, /<b>Условия отправлены<\/b>/); assert.doesNotMatch(html, /terms_sent/);
+  assert.match(html, /title="этап: Оплачено">Оплачено</);
+  assert.equal(html.split('>paid<').length, 2); // a tag somebody wrote by hand stays as written
+});
+test('dm history: our side is «Мы»: the archive cannot tell the owner from an agent', async () => {
+  const { personCardHtml } = await import('../js/views/crm.js');
+  const html = personCardHtml({ person_id: '1' }, [], undefined, { open: true, loaded: true, items: [dmItem(1), dmItem(2, 'founder')] });
+  assert.match(html, /dm-founder"[^>]*><div class="dm-bubble"><div class="dm-who">Мы</);
+  assert.match(html, /<div class="dm-who">Лид</); assert.doesNotMatch(html, /Владелец/);
+});

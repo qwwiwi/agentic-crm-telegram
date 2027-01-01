@@ -83,6 +83,11 @@ ROUTES: tuple[tuple[str, str, str | tuple[str, ...] | frozenset[str]], ...] = (
     *((method, path, NOWHERE) for path in ("/crm/v1", "/crm/v1/{rest:path}") for method in _ANY),
 )
 
+# Routes that exist only in the public demo (CRM_PUBLIC_DEMO), open to anybody, no people in
+# them. The stage runs with the demo off and does not see them: crm/api/tests/test_public_demo.py.
+PUBLIC_DEMO_ROUTES: tuple[tuple[str, str], ...] = tuple(
+    (method, path) for path in ("/agent", "/agent/", "/agent.md", "/llms.txt") for method in ("GET", "HEAD"))
+
 # The keys of the stage: name -> rights. Names of agents never get crm:founder.
 KEYS = {
     "reader": (READ,),
@@ -100,6 +105,6 @@ POLICY = "Europe/Moscow|10:00:00|18:00:00|24|2|10"
 
 # The demo people the screen has to show (crm/db/seed-demo.sql, all invented).
 DEMO_ON_LIST = ("Анна Примерова", "Борис Тестов", "Вера Образцова")
-DEMO_PEOPLE = 10
+DEMO_PEOPLE = 40
 # A person with an unanswered message and the words of that message.
 DEMO_WAITING = ("Анна Примерова", "У меня студия керамики. Когда старт и сколько это стоит?")

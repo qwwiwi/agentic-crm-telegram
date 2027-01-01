@@ -207,7 +207,7 @@ export function timelineHtml(items) {
       ${p.from || p.to ? `<p>${esc(crmLabel(p.from))} → ${esc(crmLabel(p.to))}</p>` : ''}
       ${e.channel || p.channel ? `<p>Канал: ${esc(e.channel || p.channel)}</p>` : ''}
       ${Number.isFinite(amount) ? `<p>${moneyHtml(amount / 100, { sign: e.currency || p.currency || '' })}</p>` : ''}
-      ${e.kind === 'tag' ? tagHtml(p.tag) : ''}
+      ${e.kind === 'tag' ? tagHtml(typeof p.tag === 'string' ? { kind: p.kind, tag: p.tag } : p.tag) : ''}
       ${['promise', 'next_action'].includes(e.kind) && typeof (p.due_date || p.due_at) === 'string' ? `<p>Срок: ${esc(formatCrmDate(p.due_date || p.due_at))}</p>` : ''}
       ${e.kind === 'order' && ['string', 'number'].includes(typeof p.order_id) ? `<p>Заказ: ${esc(p.order_id)}</p>` : ''}
       </article>`;

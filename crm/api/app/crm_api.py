@@ -80,7 +80,7 @@ from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr, SerializerFunct
                       StrictInt, ValidationError, model_serializer, model_validator)
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app import crm_common, crm_dm_source, crm_funnel, crm_lead_tags, crm_leads, crm_money, db
+from app import crm_common, crm_dm_source, crm_funnel, crm_lead_tags, crm_leads, crm_money, db, public_gate
 from app.crm_http import _NO_STORE, _guard
 from app.crm_keys import (KEY_RL, SCOPE_LOOKUP, CrmKey, bearer_key, require_any_key,
                           require_key)
@@ -3570,8 +3570,9 @@ def crm_model(policy: CrmPolicy | None = None,
     out: dict[str, Any] = {
         "version": API_VERSION,
         # The write routes are served only with both flags (app.crm_write
-        # ._require_enabled); read live, like contact.enabled below.
-        "write_api": bool(settings.crm_api and settings.crm_write),
+        # ._require_enabled); read live, like contact.enabled below. The one key of the
+        # public demo opens none of them.
+        "write_api": bool(settings.crm_api and settings.crm_write and not settings.public_demo),
         "stages": [
             {"value": "form", "title": "Анкета или регистрация",
              "facts": "анкета, заказ, регистрация на событие или почта; в ЛС не писал"},
@@ -3698,7 +3699,7 @@ def crm_model(policy: CrmPolicy | None = None,
     out.update({
         "reply_alert_minutes": REPLY_ALERT_MIN,
         "contact": {
-            "enabled": True,
+            "enabled": not settings.public_demo,
             "scope": "crm:contact",
             "channels": ["founder_dm", "crm_bot", "email", "call", "other"],
             "purposes": ["reply", "followup", "first_touch", "payment_reminder", "service",
@@ -3896,7 +3897,8 @@ _ACCOMPANIMENT_OPS = frozenset({"get_accompaniment_chat", "set_accompaniment_cha
 def crm_openapi() -> dict[str, Any]:
     """The OpenAPI 3.1 document of the ``/crm/v1`` routes only: the read side,
     plus the write (CRM_WRITE) and contact (CRM_CONTACTS) routes when
-    they are on (off they answer 404 and are left out)."""
+    they are on (off they answer 404 and are left out). The public demo describes only
+    what its one key opens."""
     # The write side imports this module: read it here, not at import time.
     from app import crm_agents, crm_contacts, crm_payment_links, crm_write
 
@@ -3926,7 +3928,10 @@ def crm_openapi() -> dict[str, Any]:
             ops.update(crm_payment_links.OPENAPI_OPS)
         routes = [r for rt in routers for r in rt.routes
                   if isinstance(r, APIRoute) and r.include_in_schema
-                  and (accompaniment or r.name not in _ACCOMPANIMENT_OPS)]
+                  and (accompaniment or r.name not in _ACCOMPANIMENT_OPS)
+                  and (not settings.public_demo or "GET" in (r.methods or ()) or r.name == "lookup")]
+        if settings.public_demo:
+            write = contacts = False  # in the words below
         what = ("Agent API by person_id: reads" + (", writes (Idempotency-Key)" if write else "")
                 + (", contact events (anti-spam)" if contacts else "") + ".")
         doc = get_openapi(title="CRM API", version=API_VERSION,
@@ -3957,6 +3962,12 @@ async def health(request: Request, response: Response,
     detailed = key is not None and SCOPE_READ in key.scopes
     if key is not None:
         request.state.crm_key = key.name
+    if settings.public_demo:
+        # Open to anybody: the answer is kept for a few seconds. The linker is always off there.
+        ok = await public_gate.ready()
+        return (HealthResponse(ok=ok, db="ok" if ok else "unavailable", linker_enabled=False,
+                               version=API_VERSION)
+                if detailed else HealthResponse(ok=ok))
     try:
         out = await db.crm_people_rpc("crm_linker_health", {})
     except (db.DatabaseRequestError, httpx.RequestError):

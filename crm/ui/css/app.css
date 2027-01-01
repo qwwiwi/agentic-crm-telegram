@@ -371,3 +371,6 @@ html .crm-screen .ld-list .ld-row > .crm-row-open { position: relative; min-heig
 .wordmark { font-family: var(--mono); font-size: 14px; }
 .login-card { margin: 12vh auto 0; }
 .login-card .ld-search { margin: 0; }
+.demo-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: 13px; line-height: 1.5; }
+.demo-note a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+@media (min-width: 768px) { .demo-note { padding-inline: 24px; } }

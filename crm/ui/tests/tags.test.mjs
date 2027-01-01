@@ -35,7 +35,8 @@ test('CRM row: semantic tones, escaping and native overflow disclosure', () => {
 
 test('CRM vocabulary: every known source, money, status, temperature and pain is labelled', () => {
   const vocabulary = {
-    source: ['instagram', 'reels', 'youtube', 'stories', 'site', 'ads', 'order_only', 'bot', 'dm'],
+    source: ['instagram', 'reels', 'youtube', 'stories', 'site', 'ads', 'tg_channel', 'webinar', 'referral',
+      'order_only', 'bot', 'dm'],
     stage: ['paid', 'waiting_payment', 'wants_installments'], status: ['declined', 'postponed', 'no_response'],
     temp: ['warm', 'cold', 'hot'], pain: ['продажи', 'учёт', 'контент', 'остальное', 'заявки'],
   };

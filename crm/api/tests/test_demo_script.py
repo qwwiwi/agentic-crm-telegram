@@ -65,7 +65,7 @@ def test_the_demo_leaves_your_databases_alone(folder: Path, yours: PgCluster) ->
         server = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["crm-demo"]
         people = httpx.get(f"{server['env']['CRM_URL']}/crm/v1/persons",
                            headers={"Authorization": f"Bearer {server['env']['CRM_KEY']}"}).json()
-        assert people["total"] == 10
+        assert people["total"] == 40
         # The agent starts this very command: it has to find the server and the content map.
         started = subprocess.run([server["command"], "-c", "import crm_mcp.server"], cwd="/",
                                  env={**os.environ, **server["env"]}, capture_output=True, text=True)

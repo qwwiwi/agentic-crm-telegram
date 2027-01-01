@@ -11,9 +11,9 @@ from fastapi import FastAPI
 
 from app import (crm_agents, crm_api, crm_contacts, crm_dm_archive, crm_forms, crm_intake,
                  crm_payment_links, crm_people_api, crm_people_linker, crm_write, http_pool,
-                 pgrest, ui)
+                 pgrest, public_demo, public_gate, ui)
 from app.config import settings
-from app.errors import register_error_handlers
+from app.errors import AppError, register_error_handlers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx logs every request URL: ours carry e-mails and Telegram ids in the filters.
@@ -49,6 +49,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         pgrest.close_shared()
 
 
+if settings.public_demo:
+    # At import, before there is anything to serve: no flag of the server can skip it.
+    public_demo.prepare(settings)
+    public_demo.require_demo_data(settings.database_url)
+
 # No public docs: the /crm/v1 document is served to a key at /crm/v1/openapi.json.
 app = FastAPI(title="CRM API", docs_url=None, redoc_url=None, openapi_url=None,
               lifespan=lifespan)
@@ -57,9 +62,14 @@ app.add_middleware(crm_api.FlagGate)
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    """Liveness only: no database, no key."""
-    return {"status": "ok"}
+async def health() -> dict[str, str | bool]:
+    """Liveness only: no database, no key. The public demo says ok only with the public mode on
+    and a database just found to be the demo seed (``public_gate.ready``)."""
+    if not settings.public_demo:
+        return {"status": "ok"}
+    if not await public_gate.ready():
+        raise AppError(503, "NOT_READY", "the demo database is not available")
+    return {"status": "ok", "public_demo": True}
 
 
 app.include_router(crm_forms.router)
@@ -74,3 +84,6 @@ app.include_router(crm_contacts.router)
 # LAST of /crm/v1: its catch-all 404 would shadow the routes above.
 app.include_router(crm_api.router)
 ui.install(app, settings)
+if settings.public_demo:
+    app.add_middleware(public_gate.Gate)
+    public_demo.install(app, settings)  # outside the gate: a refusal has the security headers too

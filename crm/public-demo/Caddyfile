@@ -1,0 +1,17 @@
+# For the Caddy of the server. Caddy gets the certificate by itself and writes the address of the
+# visitor into X-Forwarded-For, dropping what the visitor sent.
+# Everything here is of this one site: other sites of the same Caddy stay as they are.
+
+crm-demo.edgelab.space {
+	# The demo only reads: no request needs a big body.
+	request_body {
+		max_size 64KB
+	}
+	# A body is never kept here (no request_buffers): it goes on to the API, which ends a request
+	# after 10 seconds and frees its place. With «close» the visitor gets that answer at once; without
+	# it Caddy first waits for the rest of the body. A client that goes on sending may still hold its
+	# own connection to Caddy: Caddy 2.11 has a read deadline for a whole server only, not for a site.
+	@body expression `header({'Content-Length': '*'}) || header({'Transfer-Encoding': '*'})`
+	header @body Connection close
+	reverse_proxy 127.0.0.1:8622
+}
