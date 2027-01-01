@@ -7,7 +7,8 @@ import { ATTACH_TEXT, dayLabel, msgDay, msgTime, parseMedia } from '../dm-text.j
 const esc = value => escapeHtml(String(value ?? ''));
 const CLIP = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" '
   + 'stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5 12.6 20a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15.6 7.4"/></svg>';
-const AUTHORS = { person: 'Лид', founder: 'Владелец' };
+// The archive knows two sides only: on ours the owner or an agent wrote, it cannot tell which.
+const AUTHORS = { person: 'Лид', founder: 'Мы' };
 
 // A message is identified by (chat_tg_id, msg_id): msg_id alone repeats across chats. null = no identity (never deduplicated).
 export const dmKey = m => m?.msg_id == null ? null : `${String(m.chat_tg_id ?? '')}:${String(m.msg_id)}`;
