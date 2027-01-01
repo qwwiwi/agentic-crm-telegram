@@ -41,9 +41,9 @@ KEY_RE = re.compile(r"crmkey_public_[A-Za-z0-9_-]{20,64}")
 URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 # ``fingerprint`` of db/install.sh --demo. tests/test_public_demo.py compares it with a fresh
 # install and prints the new value: change it together with the seed or the schema.
-SEED_FINGERPRINT = "be3f6ead92680151b80e698d8fe299788fda1d56d1df0975a0a63e1ff9bcdc82"
+SEED_FINGERPRINT = "7e20bc6699102487b50e262971e11aff7680b53efba3c07381fbb4c5e6373f0b"
 # No table of the seed has more rows than this: a bigger one is not read to the end.
-MAX_ROWS = 200
+MAX_ROWS = 1000
 # What an install makes itself, so two installs of one seed differ in it. First, columns of these
 # types (none can hold a word) and uuids that are not written in the seed;
 _MOMENTS = frozenset({"timestamp with time zone", "date"})

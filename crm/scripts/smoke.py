@@ -51,7 +51,7 @@ def check_api(url: str, key: str, owner: str) -> None:
         check("API: no key is refused",
               httpx.get(f"{url}/crm/v1/persons").status_code == 401)
         people = api.get("/crm/v1/persons").json()
-        check("API: demo people", people.get("total") == 10, people)
+        check("API: demo people", people.get("total") == 40, people)
         kinds = {row["kind"] for row in api.get("/crm/v1/debts").json()["items"]}
         check("API: debts", {"reply", "followup_due", "promise_due"} <= kinds, kinds)
         denied = api.post("/crm/v1/agents", json={"name": "smoke"})
@@ -68,7 +68,7 @@ def check_screen(url: str, password: str) -> None:
               web.get("/api/v1/crm/persons").status_code == 401)
         web.post("/api/v1/session", json={"password": password})
         page = web.get("/api/v1/crm/persons").json().get("data", {})
-        check("screen: people after the password", page.get("total") == 10, page)
+        check("screen: people after the password", page.get("total") == 40, page)
         person = page["items"][0]["person_id"]
         card = web.get(f"/api/v1/crm/persons/{person}").json()
         check("screen: a card", card["data"]["person_id"] == person, card)

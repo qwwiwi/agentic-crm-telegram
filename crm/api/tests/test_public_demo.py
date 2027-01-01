@@ -188,6 +188,42 @@ def test_the_marker_is_a_fresh_seed_in_any_time_zone(server: Server, zone: str) 
         f"app/public_demo.py to {found}")
 
 
+def _rows(database: PgCluster) -> dict[str, str]:
+    """Every public table with all its rows as text, dates included."""
+    with psycopg.connect(database.dsn) as conn:
+        tables = [row[0] for row in conn.execute(
+            "select c.oid::regclass::text from pg_class c where c.relkind = 'r' "
+            "and c.relnamespace = 'public'::regnamespace")]
+        return {table: conn.execute(f"select coalesce(string_agg(t::text, E'\\n' order by t::text), '') "
+                                    f"from {table} t").fetchone()[0] for table in tables}
+
+
+def test_a_second_load_of_the_seed_changes_nothing(server: Server, seeded: PgCluster) -> None:
+    database = _copy(server, seeded)
+    try:
+        before = _rows(database)
+        _seed(database)
+        # crm_linker_state keeps the time of the last linking run, and the seed runs the linker.
+        assert [table for table, rows in _rows(database).items() if rows != before[table]] in ([], ["crm_linker_state"])
+    finally:
+        database.close()
+
+
+def test_everybody_in_the_demo_is_invented(server: Server, seeded: PgCluster) -> None:
+    """A real contact pasted into a story is public the same day."""
+    database = _copy(server, seeded)
+    try:
+        text = "\n".join(_rows(database).values())
+        with psycopg.connect(database.dsn) as conn:
+            names = [row[0] for row in conn.execute("select username from crm_bot_users where username is not null")]
+    finally:
+        database.close()
+    assert names and [name for name in names if not name.startswith("demo_")] == []
+    assert set(re.findall(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)*\.[a-zA-Zа-я]{2,})", text)) == {"example.com"}
+    assert re.findall(r"https?://\S+|\bt\.me/\S+|\bwww\.\S+", text) == []
+    assert re.findall(r"(?<![\w-])(?:\+7|8)[ (-]*\d{3}[ )-]*\d{3}[ -]?\d{2}[ -]?\d{2}(?![\w-])", text) == []
+
+
 @pytest.mark.parametrize("column", ["crm_dm_messages.text", "crm_applications.name", "crm_people.display_name",
                                     "crm_agents.purpose", "crm_person_links.source_fp"])
 def test_a_text_that_looks_generated_still_counts(server: Server, seeded: PgCluster, column: str) -> None:
@@ -214,7 +250,7 @@ def test_a_text_that_looks_generated_still_counts(server: Server, seeded: PgClus
     "create table my_clients (phone text)",
     "create table my_clients (phone text); grant select on my_clients to crm_demo_api",
     "insert into crm_acq_touches (source_ref, kind, source, tg_id, occurred_at) "
-    "select 'x' || n, 'bot_start', 'x', 100 + n, now() from generate_series(1, 300) n",
+    "select 'x' || n, 'bot_start', 'x', 100 + n, now() from generate_series(1, 1100) n",
 ], ids=["a person more", "a text edited", "an e-mail edited", "a row removed", "a key added",
         "a table added", "a table added and open", "a big table"])
 def test_the_start_is_refused_on_anything_else(server: Server, seeded: PgCluster, change: str) -> None:

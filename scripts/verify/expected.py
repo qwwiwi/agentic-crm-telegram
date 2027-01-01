@@ -105,6 +105,6 @@ POLICY = "Europe/Moscow|10:00:00|18:00:00|24|2|10"
 
 # The demo people the screen has to show (crm/db/seed-demo.sql, all invented).
 DEMO_ON_LIST = ("Анна Примерова", "Борис Тестов", "Вера Образцова")
-DEMO_PEOPLE = 10
+DEMO_PEOPLE = 40
 # A person with an unanswered message and the words of that message.
 DEMO_WAITING = ("Анна Примерова", "У меня студия керамики. Когда старт и сколько это стоит?")
