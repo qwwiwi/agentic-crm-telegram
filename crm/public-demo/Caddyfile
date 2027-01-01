@@ -1,9 +1,25 @@
-# Add this block to the Caddyfile of the server. Caddy gets the certificate by itself and
-# writes the address of the visitor into X-Forwarded-For, dropping what the visitor sent.
+# For the Caddy of the server. Caddy gets the certificate by itself and writes the address of the
+# visitor into X-Forwarded-For, dropping what the visitor sent.
+
+# The options of the whole Caddy: they stand once, at the top of the Caddyfile (when yours has such
+# a block, add the lines to it) and work for ALL its sites. Is there a site beside that takes big
+# uploads? Leave read_body out: the demo then still ends a slow request itself after 10 seconds.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+		}
+	}
+}
+
 crm-demo.edgelab.space {
 	# The demo only reads: no request needs a big body.
 	request_body {
 		max_size 64KB
 	}
-	reverse_proxy 127.0.0.1:8622
+	reverse_proxy 127.0.0.1:8622 {
+		# A slow body waits here and takes no place in the API.
+		request_buffers 64KB
+	}
 }

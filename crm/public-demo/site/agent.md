@@ -40,21 +40,25 @@ claude mcp add crm-demo \
 
 Запустите `claude` из той же папки. Проверить подключение: `claude mcp list`. Убрать: `claude mcp remove crm-demo`.
 
-Не хотите менять настройки Claude Code – используйте файл на один запуск:
+Не хотите менять настройки Claude Code – используйте файл на один запуск. В нём только этот сервер, остальные ваши MCP-серверы не подключатся. Нужен `python3`:
 
 ```bash
-cat > crm-demo.mcp.json <<EOF
-{"mcpServers": {"crm-demo": {
-  "command": "uv",
-  "args": ["run", "--frozen", "--directory", "$PWD/crm/mcp", "python", "-m", "crm_mcp"],
-  "env": {
-    "CRM_URL": "__CRM_URL__",
-    "CRM_KEY": "__CRM_KEY__",
-    "CRM_CONTENT_MAP": "$PWD/crm/content/content-map.example.json"
-  }
-}}}
+python3 -I - > crm-demo.mcp.json <<'EOF'
+import json, os
+
+folder = os.getcwd()
+server = {
+    "command": "uv",
+    "args": ["run", "--frozen", "--directory", folder + "/crm/mcp", "python", "-m", "crm_mcp"],
+    "env": {
+        "CRM_URL": "__CRM_URL__",
+        "CRM_KEY": "__CRM_KEY__",
+        "CRM_CONTENT_MAP": folder + "/crm/content/content-map.example.json",
+    },
+}
+print(json.dumps({"mcpServers": {"crm-demo": server}}, indent=2))
 EOF
-claude --mcp-config crm-demo.mcp.json
+claude --strict-mcp-config --mcp-config crm-demo.mcp.json
 ```
 
 ### Без MCP: обычный HTTP
@@ -71,13 +75,12 @@ curl -fsS "$URL/crm/v1/model" -H "Authorization: Bearer $KEY"
 
 PERSON=$(curl -fsS "$URL/crm/v1/persons:lookup" -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -d '{"tg_id": 9000000001}' \
-  | python3 -c 'import json, sys; print(json.load(sys.stdin)["matches"][0]["person_id"])')
-
-curl -fsS "$URL/crm/v1/persons/$PERSON" -H "Authorization: Bearer $KEY"
-curl -fsS "$URL/crm/v1/persons/$PERSON/timeline" -H "Authorization: Bearer $KEY"
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["matches"][0]["person_id"])') &&
+  curl -fsS "$URL/crm/v1/persons/$PERSON" -H "Authorization: Bearer $KEY" &&
+  curl -fsS "$URL/crm/v1/persons/$PERSON/timeline" -H "Authorization: Bearer $KEY"
 ```
 
-Все маршруты с полями описаны в OpenAPI: `GET /crm/v1/openapi.json` с тем же ключом. Совет «что предложить дальше» есть только в MCP: `suggest_next` сравнивает карточку с файлом карты контента у вас на компьютере.
+Маршруты чтения с полями описаны в OpenAPI: `GET /crm/v1/openapi.json` с тем же ключом. Записи там нет: в демо она закрыта. Совет «что предложить дальше» есть только в MCP: `suggest_next` сравнивает карточку с файлом карты контента у вас на компьютере.
 
 ## Инструменты
 
@@ -199,7 +202,7 @@ curl -fsS "$URL/crm/v1/persons/$PERSON/timeline" -H "Authorization: Bearer $KEY"
 - Получить ссылку на оплату: выключено, `404`.
 - Отправить кому-нибудь сообщение: никакого Telegram за демо нет.
 - Читать переписку групп: в демо есть только привязка группы к человеку.
-- Делать больше 60 запросов с ключом в минуту с одного адреса: `429 RATE_LIMITED`, подождите минуту.
+- Делать больше 60 запросов с ключом в минуту с одного адреса: `429 RATE_LIMITED`, подождите минуту. Есть и общий предел на всех посетителей: при наплыве придёт `429` или `503 BUSY`, повторите чуть позже.
 
 Даты отсчитываются от последнего запуска демо, поэтому «3 часа назад» со временем становится «вчера».
 
