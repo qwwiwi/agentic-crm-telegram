@@ -49,3 +49,6 @@ export const actions = Array.from({ length: 21 }, (_, i) => ({
   person_id: i === 0 ? '41' : '42', display_name: i === 0 ? 'Тестовый человек' : null,
   body: 'PRIVATE_BODY',
 }));
+
+// The answer of GET /agents/{name}/actions as the server gives it (crm_agents.py, agent_actions).
+export const actionsAnswer = (items = []) => ({ agent: 'test', limit: 20, actions: items });

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -16,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import crm_api, crm_dm_archive, crm_forms, crm_intake, crm_keys, db
+from app import crm_api, crm_contacts, crm_dm_archive, crm_forms, crm_intake, crm_keys, db
 from app import crm_people_linker as linker
 from app.config import settings
 from app.errors import register_error_handlers
@@ -43,7 +44,7 @@ def client(pg: PgCluster, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClien
     crm_keys._LOOKUP_CACHE.clear()
     app = FastAPI()
     register_error_handlers(app)
-    for module in (crm_forms, crm_intake, crm_dm_archive, crm_api):
+    for module in (crm_forms, crm_intake, crm_dm_archive, crm_contacts, crm_api):
         app.include_router(module.router)
     with PgRestStub(pg) as stub:
         monkeypatch.setattr(db.settings, "postgrest_url", stub.url)
@@ -102,6 +103,34 @@ def test_a_touch_and_a_message_make_a_person_who_is_owed_a_reply(client: TestCli
     _post(client, "dm-messages", {"items": [_message(tg, 2, "founder", 1)]})
     assert not [d for d in _get(client, "debts")["items"]
                 if d["kind"] == "reply" and d["tg_ids"] == [tg]]
+
+
+def test_contacts_off_stops_every_send_and_the_intake_goes_on(
+        client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """CRM_CONTACTS=false – «Как остановить агента» of crm/README.md."""
+    tg = 9000000081
+    _post(client, "touches", _touch(tg))
+    _post(client, "dm-messages", {"items": [_message(tg, 1, "lead", 50)]})
+    _link()
+    person = client.post("/crm/v1/persons:lookup", json={"tg_id": tg},
+                         headers={"Authorization": f"Bearer {_AGENT}"}).json()["matches"][0]["person_id"]
+
+    def reserve() -> int:
+        return client.post(f"/crm/v1/persons/{person}/contact-events",
+                           json={"channel": "founder_dm", "purpose": "reply", "text_sha256": "a" * 64},
+                           headers={"Authorization": f"Bearer {_AGENT}",
+                                    "Idempotency-Key": str(uuid.uuid4())}).status_code
+
+    monkeypatch.setattr(settings, "crm_contacts", False)
+    assert reserve() == 404
+    stored = _post(client, "dm-messages", {"items": [_message(tg, 2, "lead", 1)]})
+    assert (stored.status_code, stored.json()["unknown"]) == (200, 0)
+    assert _post(client, "touches", _touch(tg + 1)).status_code == 200
+    assert [d["unanswered_inbound"] for d in _get(client, "debts")["items"]
+            if d["kind"] == "reply" and d["tg_ids"] == [tg]] == [2]
+
+    monkeypatch.setattr(settings, "crm_contacts", True)
+    assert reserve() == 201
 
 
 def test_an_application_becomes_a_person_and_the_bot_binds_the_telegram(client: TestClient) -> None:

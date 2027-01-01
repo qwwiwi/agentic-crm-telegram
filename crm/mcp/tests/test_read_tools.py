@@ -339,6 +339,10 @@ class F2ToolsTest(unittest.IsolatedAsyncioTestCase):
             "get_accompaniment_chat", "set_accompaniment_chat",
             # Ready answers with screenshots.
             "find_answer", "list_answers",
+            # The card of a person who only wrote in the DM.
+            "open_person_from_dm",
+            # The content map.
+            "suggest_next",
         })
         for name in ("list_persons", "list_debts", "get_timeline", "get_model"):
             tool = tools[name]

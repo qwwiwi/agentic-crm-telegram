@@ -21,7 +21,7 @@ FAKE_TMUX = """#!/bin/sh
 # Stands for tmux: remembers what would be typed into the agent's session.
 shift
 case "$1" in
-  display-message) echo claude ;;
+  display-message) case "$*" in *pane_id*) echo %1 ;; *) echo claude ;; esac ;;
   load-buffer) cat > "$FAKE_TMUX_DIR/pasted" ;;
   send-keys) echo enter >> "$FAKE_TMUX_DIR/entered" ;;
 esac

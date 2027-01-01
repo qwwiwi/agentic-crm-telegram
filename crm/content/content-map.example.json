@@ -1,0 +1,93 @@
+{
+  "about": "Пример карты контента: выдуманная школа «Порядок в заявках» для тех, кто ведёт маленький бизнес. Материалы и ссылки придуманы. Скопируйте файл в content-map.json и впишите свои.",
+  "materials": [
+    {
+      "key": "start-checklist",
+      "title": "Чек-лист: с чего начать порядок в заявках",
+      "type": "guide",
+      "codewords": ["порядок"],
+      "links": ["https://school.example/start-checklist"],
+      "pains": ["теряю заявки"],
+      "entry": true,
+      "next": ["leads-table", "replies-guide"],
+      "active": true
+    },
+    {
+      "key": "replies-guide",
+      "title": "Гид: десять быстрых ответов клиентам",
+      "type": "guide",
+      "codewords": ["ответы"],
+      "links": ["https://school.example/replies-guide"],
+      "pains": ["долго отвечаю клиентам"],
+      "entry": true,
+      "next": ["replies-video", "trial-lesson"],
+      "active": true
+    },
+    {
+      "key": "replies-video",
+      "title": "Видео: разбираем входящие за 15 минут в день",
+      "type": "video",
+      "codewords": ["входящие"],
+      "links": ["https://school.example/replies-video"],
+      "pains": ["долго отвечаю клиентам"],
+      "entry": false,
+      "next": ["trial-lesson"],
+      "active": true
+    },
+    {
+      "key": "leads-table",
+      "title": "Шаблон таблицы заявок",
+      "type": "guide",
+      "codewords": ["таблица"],
+      "links": ["https://school.example/leads-table"],
+      "pains": ["теряю заявки"],
+      "entry": false,
+      "next": ["reports-video", "trial-lesson"],
+      "active": true
+    },
+    {
+      "key": "reports-video",
+      "title": "Видео: один отчёт вместо пяти",
+      "type": "video",
+      "codewords": ["отчёт"],
+      "links": ["https://school.example/reports-video"],
+      "pains": ["отчёты в разных местах"],
+      "entry": false,
+      "next": ["trial-lesson"],
+      "active": true
+    },
+    {
+      "key": "trial-lesson",
+      "title": "Пробный урок: наводим порядок на вашем примере",
+      "type": "lesson",
+      "codewords": ["пробный"],
+      "links": ["https://school.example/trial-lesson"],
+      "pains": [],
+      "entry": false,
+      "next": ["course-program"],
+      "active": true
+    },
+    {
+      "key": "course-program",
+      "title": "Программа курса «Порядок в заявках»",
+      "type": "offer",
+      "codewords": ["программа"],
+      "links": ["https://school.example/course"],
+      "pains": [],
+      "entry": false,
+      "next": [],
+      "active": true
+    },
+    {
+      "key": "summer-webinar",
+      "title": "Запись летнего вебинара (устарела, не предлагаем)",
+      "type": "video",
+      "codewords": ["вебинар"],
+      "links": ["https://school.example/summer-webinar"],
+      "pains": ["теряю заявки"],
+      "entry": true,
+      "next": ["trial-lesson"],
+      "active": false
+    }
+  ]
+}

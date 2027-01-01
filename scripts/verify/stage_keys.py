@@ -27,7 +27,7 @@ def _url(path: str, person: str) -> str:
 
 
 def _route(report: Report, crm: Crm, keys: dict[str, str], method: str, path: str,
-           opens: str | tuple[str, ...], person: str) -> None:
+           opens: str | tuple[str, ...] | frozenset[str], person: str) -> None:
     """One row of the table against every key and against no key at all."""
     if method == "MOUNT":
         method, path = "GET", path + "/"
@@ -59,7 +59,8 @@ def _route(report: Report, crm: Crm, keys: dict[str, str], method: str, path: st
             report.check(rule, 404, answer.status)
         elif not name:
             report.check(rule, 401, answer.status)
-        elif set(rights) & set((opens,) if isinstance(opens, str) else opens):
+        elif (opens <= set(rights) if isinstance(opens, frozenset)
+              else set(rights) & set((opens,) if isinstance(opens, str) else opens)):
             report.true(rule + " проходит", answer.status not in (401, 403, 429) and answer.status < 500, got)
         else:
             report.check(rule + " нельзя", (403, "FORBIDDEN_SCOPE"), answer.refusal)

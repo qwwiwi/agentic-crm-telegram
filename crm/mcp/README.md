@@ -21,17 +21,20 @@ claude mcp add crm \
 | `CRM_KEY` | да | ключ агента |
 | `CRM_TIMEOUT_S` | нет | сколько ждать ответа, по умолчанию 10 секунд |
 | `CRM_ANSWERS_DIR` | нет | папка готовых ответов, по умолчанию `crm/mcp/answers` |
+| `CRM_CONTENT_MAP` | нет | файл карты контента, по умолчанию `crm/content/content-map.json` |
 
 ## Инструменты
 
 | Группа | Инструменты | Право ключа |
 |---|---|---|
 | Чтение | `list_debts`, `get_person`, `list_persons`, `get_timeline`, `list_notes`, `get_model`, `get_accompaniment_chat` | `crm:read` |
+| Карточка из лички | `open_person_from_dm` | `crm:read` и `crm:write` |
 | Запись | `set_status`, `add_note`, `update_tags`, `set_next_action`, `close_next_action`, `record_promise`, `resolve_promise`, `set_primary_contact`, `set_accompaniment_chat` | `crm:write` |
 | Касания | `reserve_contact`, `finish_contact`, `log_contact` | `crm:contact` |
 | Реестр агентов | `list_agents`, `get_agent`, `agent_metrics`, `all_agents_metrics` | `crm:read` |
 | Управление агентами | `create_agent`, `update_agent`, `issue_agent_key`, `revoke_agent_key`, `set_agent_assignment` | `crm:founder`, только ключ владельца |
 | Готовые ответы | `list_answers`, `find_answer` | ключ не нужен, читает файлы |
+| Что предложить дальше | `suggest_next` | `crm:read`; сравнивает карточку с файлом карты контента |
 | Оплата | `issue_payment_link` | `crm:write`; **заглушка** |
 
 `issue_payment_link` проверяет запрос и получает отказ: пока флаг `CRM_PAYMENT_LINKS` выключен – `NOT_FOUND`, со включённым – `PAYMENT_PROVIDER_NOT_CONNECTED`. Как подключить своего провайдера, написано в начале `crm/api/app/crm_payment_links.py`.

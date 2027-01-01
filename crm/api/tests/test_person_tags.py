@@ -290,13 +290,16 @@ _TAG_SOURCE_ROWS = ("select count(*) from crm_source_rows() "
 
 def test_store_read_failure_degrades_like_the_legacy_read(
         people: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
-    """The store unreadable: the card answers without tags, the list says
+    """The store unreadable: the card answers without tags, it and the list say
     ``tags_unavailable`` and a tag filter is 503 (as the read before)."""
     async def down(tg_ids: Any, roots: Any) -> list[dict[str, Any]]:
         raise httpx.ConnectError("down")
 
+    card = f"{_BASE}/persons/{people['anna']}"
+    assert client.get(card, headers=_h(None)).json()["tags_unavailable"] is False
     monkeypatch.setattr(db, "crm_person_tags_of", down)
-    assert _card_tags(people["anna"]) == set()
+    broken = client.get(card, headers=_h(None))
+    assert (broken.status_code, broken.json()["tags"], broken.json()["tags_unavailable"]) == (200, [], True)
     crm_api._SNAPSHOT_CACHE.clear()
     r = client.get(f"{_BASE}/persons", headers=_h(None))
     assert r.status_code == 200 and r.json()["tags_unavailable"] is True

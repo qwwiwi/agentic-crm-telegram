@@ -122,6 +122,12 @@ async function walk(width, height) {
   await look(size, 'долги');
   await until(has('#view', 'demo-agent'), 'агентов');
   results.push([`${size}: агенты показаны`, true, '']);
+  await evaluate(`document.querySelector('[data-agent-name="demo-agent"]').click()`);
+  await until(`!!document.querySelector('.crm-agent-card [aria-label="Последние действия"]')`, 'карточку агента с лентой действий');
+  results.push([`${size}: карточка агента открывается`, true, '']);
+  await evaluate(`document.querySelector('.crm-agent-layer').scrollIntoView()`);
+  await look(size, 'карточка-агента');
+  await evaluate(`document.querySelector('[data-agent-close]').click()`);
 
   await evaluate(`document.querySelector('[data-crm-mode="persons"]').click()`);
   await until(has('.ld-list', name), `«${name}» в списке`);

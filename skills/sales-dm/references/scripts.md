@@ -2,7 +2,7 @@
 
 Our structure, with the texts rewritten: ours are tied to our product. Each block is a PATTERN: replace it with your own words, show it to {{OWNER}} once, and from then on send it as is. Mark the approved ones `APPROVED <date>`, the others stay `DRAFT` and are not sent without a yes.
 
-For every text to a lead: 1 to 3 sentences, «вы», no emoji, no exclamation marks, no price, no deadline, the open question first. A greeting only in the first message of a dialog.
+For every text to a lead: 1 to 3 sentences, «вы», no emoji, no exclamation marks, no dashes (SKILL.md §0.11), no price, no deadline, the open question first. A video is a link, never a file. A greeting only in the first message of a dialog.
 
 ## 1. New lead
 
@@ -17,6 +17,14 @@ For every text to a lead: 1 to 3 sentences, «вы», no emoji, no exclamation m
 > Если удобнее обсудить голосом, можем созвониться завтра.
 
 A voice note of the owner fits well as the last message (`parts: 2` in one permit, the text first). Record a general one and send it once per person.
+
+**A voice introduction (optional).** A short note of {{OWNER}} in their own voice, right after the first text of a dialog, makes it clear who is writing and keeps the chat human. It may say only what {{DISCLOSURE}} says and what is true. A pattern, 10–15 seconds:
+> Привет. Здесь мне помогает отвечать агент, а переписку я читаю сам.
+
+- Record it yourself: no synthetic voice. Keep the file next to the skill, not in a public repository.
+- Once per person. Look for it in the chat before sending.
+- It is a message too: `parts: 2` in the permit of the first text. Two parts are the limit, so on the first day it is either this note or the general one above.
+- No recording → skip the step, never retell it in a text.
 
 **Closing lines.** C1, the form exists:
 > Если хотите созвониться, давайте завтра. Напишите, в какое время вам удобно.
@@ -92,7 +100,8 @@ Send it after the payment is really recorded. An access problem → {{OWNER}} th
 
 ## 7. The one follow-up: how to build it
 
-- Only when OUR message is the last, inside the window, more than 3 hours after the owner's last message.
+- Only when OUR message is the last and they have read it (if the chip shows that), inside the window, more than 3 hours after the owner's last message.
+- They were quoted a price that has changed since → no follow-up, {{OWNER}} decides (SKILL.md §0.18).
 - It re-opens the open question from another angle: one concrete idea for their business, or the same question asked differently.
 - One message, 2 to 5 short lines. Never «просто напоминаю о себе».
 - Refused, postponed or pointless → do not write, set the status.

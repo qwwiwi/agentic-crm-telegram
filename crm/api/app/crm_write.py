@@ -6,6 +6,7 @@ Behind ``CRM_API`` (the
 
 Endpoints (``{id}`` = any person_id; the write lands on its ROOT):
 
+  * POST  /persons:from-dm              crm:read + crm:write   the card of a person who wrote in the DM
   * POST  /persons/{id}/status          crm:write   the status matrix
   * GET   /persons/{id}/notes           crm:read    newest first, ``before`` cursor
   * POST  /persons/{id}/notes           crm:write   append-only
@@ -62,7 +63,7 @@ from fastapi.routing import APIRoute
 from pydantic import (AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, StrictStr,
                       ValidationError, field_validator)
 
-from app import crm_api, crm_lead_tags, db
+from app import crm_api, crm_forms, crm_lead_tags, db
 from app.crm_http import _NO_STORE
 from app.crm_keys import SCOPE_FOUNDER, SCOPE_READ, SCOPE_WRITE, CrmKey, require_key
 from app.config import settings
@@ -162,6 +163,14 @@ async def _writer(request: Request,
 async def _reader(request: Request,
                   authorization: str = Header("", alias="Authorization")) -> CrmKey:
     return await require_key(request, authorization, SCOPE_READ)
+
+
+async def _opener(key: CrmKey = Depends(_writer)) -> CrmKey:
+    """Both rights: the answer of ``persons:from-dm`` says who the CRM knows, and the key of
+    a form or a bot (``crm:write`` alone) must not learn that."""
+    if SCOPE_READ not in key.scopes:
+        raise AppError(403, "FORBIDDEN_SCOPE", f"the key lacks {SCOPE_READ}", headers=_NO_STORE)
+    return key
 
 
 def _unavailable() -> AppError:
@@ -298,6 +307,54 @@ def _clean(value: str | None, limit: int) -> str | None:
     if len(text) > limit:
         raise ValueError(f"longer than {limit} characters")
     return text or None
+
+
+class FromDmRequest(_Strict):
+    """One message a person wrote to the owner's private chat."""
+
+    # A private chat's id is the person's Telegram id; a group's is negative.
+    chat_tg_id: StrictInt = Field(gt=0, lt=_TG_MAX)
+    msg_id: StrictInt = Field(gt=0, lt=_TG_MAX)
+    sent_at: AwareDatetime
+    display_name: StrictStr | None = Field(default=None, max_length=1024)
+
+    @field_validator("display_name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        return crm_forms._clean_name(value)
+
+
+async def _same_name(name: str | None) -> list[str]:
+    """People of the list with this very name: a hint for a human, nobody is merged."""
+    if name is None:
+        return []
+    key = " ".join(name.split()).casefold()
+    return [p.person_id for p in (await crm_api.snapshot()).people
+            if p.display_name and " ".join(p.display_name.split()).casefold() == key][:10]
+
+
+@router.post("/persons:from-dm")
+async def person_from_dm(request: Request, key: CrmKey = Depends(_opener),
+                         idempotency_key: str = Header("", alias="Idempotency-Key"),
+                         x_request_id: str = Header("", alias="X-Request-Id")) -> JSONResponse:
+    """The card of a person who only wrote in the DM: 201 ``created: true``, or 200
+    ``created: false`` when the CRM already knows them (nothing is written then).
+
+    The card permits no message: that is ``contact-events``. Refused: 422 TEAM_ACCOUNT,
+    409 PERSON_CONFLICT (several cards carry the id), 503 CRM_UNAVAILABLE (retry)."""
+    rid = _request_id(request, x_request_id)
+    idem = _idem_key(idempotency_key)
+    req, data = await _parse(request, FromDmRequest)
+    now = datetime.now(timezone.utc)
+    if not crm_forms.TOUCH_EPOCH <= req.sent_at <= now + crm_forms.FUTURE_SKEW:
+        raise _invalid("sent_at", "date_out_of_range")
+    if req.chat_tg_id in settings.crm_team_tg_ids | {settings.founder_tg_id}:
+        raise AppError(422, "TEAM_ACCOUNT", "the owner and the team have no card")
+    ctx = _ctx(request, key, idem=idem, data=data, actor_kind="agent", actor_tg=None, rid=rid)
+    out = await _rpc("crm_person_from_dm", {"p_ctx": ctx, "p_req": {
+        "tg_id": req.chat_tg_id, "msg_id": req.msg_id, "sent_at": req.sent_at.isoformat(),
+        "name": req.display_name, "same_name": await _same_name(req.display_name)}})
+    return _render(request, out, rid)
 
 
 class StatusRequest(_Strict):
@@ -735,8 +792,9 @@ async def set_accompaniment_chat(person_id: str, request: Request,
 
 # The CRM OpenAPI document (``crm_api.crm_openapi``): the JSON body each
 # route parses itself (``_parse``: no FastAPI body parameter) and the scope its
-# key needs, by endpoint name.
+# key needs (several with a space between: all of them), by endpoint name.
 OPENAPI_OPS: dict[str, tuple[type[BaseModel] | None, str]] = {
+    "person_from_dm": (FromDmRequest, f"{SCOPE_READ} {SCOPE_WRITE}"),
     "set_status": (StatusRequest, SCOPE_WRITE),
     "add_note": (NoteRequest, SCOPE_WRITE),
     "list_notes": (None, SCOPE_READ),

@@ -580,7 +580,7 @@ def test_card_is_read_only(people: dict[str, Any]) -> None:
     rpcs = {c.table for c in people["_stub"].calls if c.method != "GET"}
     # Every read RPC is a POST.
     assert rpcs <= {"crm_person_card", "crm_people_tg_ids", "crm_person_resolve",
-                    "crm_link_roots"}, rpcs
+                    "crm_link_roots", "crm_dm_source_facts"}, rpcs
 
 
 # ── lookup ────────────────────────────────────────────────────────────────────
@@ -2271,7 +2271,8 @@ def test_openapi_is_the_crm_sub_schema() -> None:
     assert "default 5" in doc["paths"]["/crm/v1/debts"]["get"]["description"]
 
 
-_WRITE_OPS = {("/crm/v1/persons/{person_id}/status", "post"): "StatusRequest",
+_WRITE_OPS = {("/crm/v1/persons:from-dm", "post"): "FromDmRequest",
+              ("/crm/v1/persons/{person_id}/status", "post"): "StatusRequest",
               ("/crm/v1/persons/{person_id}/notes", "post"): "NoteRequest",
               ("/crm/v1/persons/{person_id}/notes", "get"): None,
               ("/crm/v1/persons/{person_id}/tags", "post"): "TagsRequest",
@@ -2320,7 +2321,9 @@ def test_openapi_covers_the_write_and_contact_routes(monkeypatch: pytest.MonkeyP
         params = {p["name"]: p for p in op.get("parameters", [])}
         scope = {"get": "crm:read"}.get(method, "crm:contact" if "contact-events" in path
                                         else "crm:write")
-        assert op["security"] == [{"bearer": [scope]}], (path, method)
+        if path == "/crm/v1/persons:from-dm":
+            scope = "crm:read crm:write"  # both: its answer says who the CRM knows
+        assert op["security"] == [{"bearer": scope.split()}], (path, method)
         assert op["x-required-scope"] == scope
         if model is None:
             assert "requestBody" not in op and "Idempotency-Key" not in params

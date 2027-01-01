@@ -16,6 +16,7 @@ from crm_mcp.server import build_server
 from test_get_person import KEY, PID, FakeApi, full_card, start_fake
 
 STATUS = f"POST /crm/v1/persons/{PID}/status"
+FROM_DM = "POST /crm/v1/persons:from-dm"
 NOTES_POST = f"POST /crm/v1/persons/{PID}/notes"
 NOTES_GET = f"GET /crm/v1/persons/{PID}/notes"
 TAGS = f"POST /crm/v1/persons/{PID}/tags"
@@ -37,7 +38,7 @@ STATUS_OK = {
 }
 WRITE_TOOLS = {
     "set_status", "add_note", "update_tags", "set_next_action", "close_next_action", "record_promise",
-    "resolve_promise", "set_primary_contact",
+    "resolve_promise", "set_primary_contact", "open_person_from_dm",
 }
 
 
@@ -82,6 +83,33 @@ class F3ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(KEY, dumped)
         assert result.structuredContent is not None
         return result.structuredContent["error"]
+
+    # open_person_from_dm
+
+    async def test_open_person_sends_the_message_and_returns_the_card_id(self) -> None:
+        self.api.routes[FROM_DM] = (201, {"person_id": PID, "created": True, "warnings": []})
+        message = {"chat_tg_id": 9000000601, "msg_id": 7, "sent_at": "2026-11-09T09:00:00Z", "display_name": "Ольга"}
+        data = self.data(await self.call("open_person_from_dm", message))
+        self.assertEqual((data["person_id"], data["created"]), (PID, True))
+        req = self.api.requests[0]
+        self.assertEqual(req["body"], message)
+        self.assert_generated_key(req)
+
+    async def test_open_person_refuses_a_group_and_a_naive_time_before_http(self) -> None:
+        good = {"chat_tg_id": 9000000601, "msg_id": 7, "sent_at": "2026-11-09T09:00:00Z"}
+        for bad in ({"chat_tg_id": -1009000000004}, {"msg_id": 0}, {"sent_at": "2026-11-09T09:00:00"}):
+            with self.subTest(bad):
+                self.assertTrue((await self.call("open_person_from_dm", {**good, **bad})).isError)
+        self.assertEqual(self.api.requests, [])
+
+    async def test_open_person_says_what_to_do_about_a_refusal(self) -> None:
+        args = {"chat_tg_id": 900000002, "msg_id": 7, "sent_at": "2026-11-09T09:00:00Z"}
+        for status, code in ((422, "TEAM_ACCOUNT"), (409, "PERSON_CONFLICT")):
+            with self.subTest(code):
+                self.api.routes[FROM_DM] = (status, err_body(code))
+                error = self.error(await self.call("open_person_from_dm", args))
+                self.assertEqual(error["code"], code)
+                self.assertTrue(error["hint"])
 
     def assert_generated_key(self, req: dict[str, Any]) -> str:
         key = req["idempotency_key"]

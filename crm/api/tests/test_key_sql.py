@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
 
 from app import crm_keys
-from tests.pgrest_harness import PgCluster
+from tests.pgrest_harness import PG_BIN, PgCluster
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "key_sql.sh"
 KEY, NEW = "crmkey_first", "crmkey_second"
@@ -49,3 +50,23 @@ def test_a_key_instead_of_its_digest_is_refused() -> None:
 def test_an_unknown_scope_and_a_bad_name_are_refused() -> None:
     assert "unknown scope" in _run(_sha(KEY), "add", "a", "crm:everything").stderr
     assert _run(_sha(KEY), "add", "x'; drop table crm_people; --", "crm:read").returncode == 2
+
+
+def test_the_key_step_of_the_readme_can_be_repeated(pg: PgCluster, tmp_path: Path) -> None:
+    """The blocks as they are pasted: a repeat keeps the key, the replacement changes file and base together."""
+    step = (SCRIPT.parents[1] / "README.md").read_text(encoding="utf-8").split("### 3. ")[1].split("### 4. ")[0]
+    add, replace = [b.split("```")[0] for b in step.split("```bash\n")[1:] if "key_sql.sh" in b]
+    (tmp_path / "scripts").symlink_to(SCRIPT.parent)
+    key = tmp_path / "keys" / "sales-agent"
+    pg.sql("delete from crm_api_keys")
+
+    def paste(block: str, url: str = pg.dsn) -> str:
+        subprocess.run(["bash", "-c", block], cwd=tmp_path, capture_output=True, text=True,
+                       env={**os.environ, "PATH": f"{PG_BIN}:{os.environ['PATH']}", "CRM_DATABASE_URL": url})
+        assert pg.value("select key_sha256 from crm_api_keys") == _sha(key.read_text())
+        return key.read_text()
+
+    first = paste(add)
+    assert paste(add) == first
+    assert paste(replace, "host=/nowhere") == first
+    assert paste(replace) != first

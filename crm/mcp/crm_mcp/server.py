@@ -15,7 +15,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from crm_mcp import agents, answers
+from crm_mcp import agents, answers, content
 from crm_mcp.client import Config, CrmClient, CrmError, redact_secrets
 from crm_mcp.compact import (
     NOTICE,
@@ -43,6 +43,7 @@ INSTRUCTIONS = (
     "CRM. Человек = person_id. Начинай работу с list_debts. "
     "get_person отдаёт компактную карточку по person_id или по одному ключу поиска; list_persons – список с фильтрами; "
     "get_timeline – лента человека; list_notes – заметки; get_model – стадии, статусы, переходы и окна. "
+    "Человек написал в личку, а карточки нет – open_person_from_dm. "
     "Запись: set_status, add_note, update_tags, set_next_action и close_next_action, record_promise и resolve_promise, "
     "set_primary_contact, issue_payment_link (ссылка на оплату по прайсу; работает, только если к CRM подключён платёжный провайдер), "
     "set_accompaniment_chat (привязать или снять чат личного сопровождения). Чат сопровождения человека – только из "
@@ -53,6 +54,7 @@ INSTRUCTIONS = (
     "– не failed, касание оставь открытым. Ответ человека по почте или звонку – log_contact. "
     "Сообщения людям этот сервер не отправляет. "
     "Частый вопрос клиента или лида – сначала find_answer: готовый текст и скрины (list_answers – все). "
+    "Что предложить дальше – suggest_next: материал из карты контента с причиной; это не разрешение писать. "
     "Агенты в CRM: list_agents и get_agent – реестр, ключи и назначение; agent_metrics и all_agents_metrics – "
     "метрики; create_agent, update_agent, issue_agent_key, revoke_agent_key, set_agent_assignment – только с ключом "
     "crm:founder. Выданный ключ показывается один раз, issue_agent_key не повторяй. "
@@ -72,7 +74,8 @@ ACCOMPANIMENT_CHAT_RULE = (
 
 DESCRIPTION = (
     "Карточка человека из CRM: идентичность (все tg, почты, телефоны, primary), стадия, pay_state, "
-    "статус, заметки, теги, долг ответа, "
+    "статус, заметки, теги, касания acq_touches (откуда пришёл; gift_claim – получил материал source), "
+    "источник первого сообщения dm_source (via: button – кнопка на сайте, touch – касание перед ним; нет поля – неизвестно), долг ответа "
     "и 5 последних сообщений. Передай person_id ИЛИ ровно один ключ "
     "поиска (tg_id, username, email, phone, application_id, order_id, registration_id). Один найденный человек – "
     "карточка и поле match; несколько кандидатов или truncated: true – только список matches без карточки; "
@@ -145,6 +148,14 @@ IDEM_DESCRIPTION = (
     "Для новой записи не передавай"
 )
 IF_MATCH_DESCRIPTION = "crm_version из get_person; карточка изменилась – VERSION_MISMATCH. Без него последняя запись побеждает"
+OPEN_PERSON_DESCRIPTION = (
+    "Завести карточку человеку, который сам написал в личку, а в CRM его нет (get_person по tg_id вернул matches: []). "
+    "Передавай только сообщение, которое ты сейчас прочитал в его чате: сервер проверить его не может и верит тебе. "
+    "created: true – карточка открыта; false – человек уже был в CRM, person_id его. POSSIBLE_DUPLICATE в warnings – "
+    "есть люди с таким же именем: скажи владельцу, сам не сливай. TEAM_ACCOUNT – это владелец или сотрудник, карточки не "
+    "будет. Карточка – не разрешение писать: дальше reserve_contact с seen_inbound_msg_id, как всегда. "
+    + WRITE_RULES
+)
 SET_STATUS_DESCRIPTION = (
     "Сменить статус человека. open – вернуть в работу (агенту – только если человек написал после закрытия); "
     "declined, postponed, no_response – закрыть. reason обязателен только для declined, postponed, no_response; "
@@ -205,6 +216,10 @@ LINK_IDEM_DESCRIPTION = (
 PAYMENT_LINKS_OFF_HINT = (
     "ссылки через CRM выключены флагом на сервере (или путь не найден): НЕ используй обходные "
     "пути, ссылку не выписывай, скажи владельцу"
+)
+CONTACTS_OFF_HINT = (
+    "отправка остановлена владельцем (CRM_CONTACTS=false на сервере) или адрес CRM неверный: НЕ отправляй никому и не "
+    "ищи обходной путь, черновик оставь, скажи владельцу"
 )
 IDEMPOTENCY_KEY_REUSED_HINT = (
     "тело отличается от прошлого вызова с этим ключом (после полуночи UTC или другая почта/срок): новую ссылку НЕ "
@@ -859,6 +874,21 @@ def build_server(
 
         return await run("get_timeline", call)
 
+    @server.tool(
+        name="suggest_next", title="Что предложить дальше", description=content.SUGGEST_NEXT_DESCRIPTION,
+        annotations=READ_ONLY,
+    )
+    async def suggest_next(
+        person_id: Annotated[str, Field(description="person_id (UUID) из get_person")],
+    ) -> CallToolResult:
+        async def call(client: CrmClient) -> dict[str, Any]:
+            pid = _as_uuid("person_id", person_id)
+            # The map is read on every call: an edit works at once, a broken file stops here, before HTTP.
+            materials = content.load_map(content.map_path())
+            return content.suggest(materials, await client.get_person(pid))
+
+        return await run("suggest_next", call)
+
     @server.tool(name="get_model", title="Модель CRM", description=GET_MODEL_DESCRIPTION, annotations=READ_ONLY)
     async def get_model() -> CallToolResult:
         async def call(client: CrmClient) -> dict[str, Any]:
@@ -867,6 +897,23 @@ def build_server(
         return await run("get_model", call)
 
     # Writes. Every POST/PATCH carries Idempotency-Key; founder decisions are not exposed here.
+
+    @server.tool(
+        name="open_person_from_dm", title="Завести карточку из лички", description=OPEN_PERSON_DESCRIPTION, annotations=WRITE
+    )
+    async def open_person_from_dm(
+        chat_tg_id: Annotated[ENTITY_ID, Field(description="id личного чата = Telegram id человека; группы не подходят")],
+        msg_id: Annotated[ENTITY_ID, Field(description="номер сообщения человека в этом чате")],
+        sent_at: Annotated[str, Field(description="когда он его отправил: ISO-8601 с часовым поясом")],
+        display_name: Annotated[str | None, Field(max_length=1024, description="имя, как в Telegram")] = None,
+        idempotency_key: Annotated[str | None, Field(description=IDEM_DESCRIPTION)] = None,
+    ) -> CallToolResult:
+        async def call(client: CrmClient, key: str) -> dict[str, Any]:
+            return await client.person_from_dm(_body(
+                chat_tg_id=chat_tg_id, msg_id=msg_id, sent_at=_aware_iso("sent_at", sent_at),
+                display_name=display_name), key)
+
+        return await run_write("open_person_from_dm", idempotency_key, call)
 
     @server.tool(name="set_status", title="Сменить статус", description=SET_STATUS_DESCRIPTION, annotations=WRITE)
     async def set_status(
@@ -1195,7 +1242,12 @@ def build_server(
                 draft_note=draft_note, chat_tg_id=chat_tg_id, seen_inbound_msg_id=seen_inbound_msg_id,
                 seen_last_msg_id=seen_last_msg_id, owner_ref=owner_ref,
             )
-            return check_permit(await client.add_contact_event(pid, body, key))
+            try:
+                return check_permit(await client.add_contact_event(pid, body, key))
+            except CrmError as exc:
+                if exc.code not in ("NOT_FOUND", "HTTP_404"):
+                    raise
+                raise CrmError(exc.code, exc.message, exc.status, details=exc.details, hint=CONTACTS_OFF_HINT) from exc
 
         return await run_write(
             "reserve_contact", idempotency_key, call,
