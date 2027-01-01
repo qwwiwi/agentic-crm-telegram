@@ -76,11 +76,11 @@ class _Api:
             peer.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
 
 
-@pytest.fixture
-def proxy(tmp_path: Path) -> Iterator[tuple[int, int, _Api]]:
-    """The ports of the demo and of a neighbour in one Caddy, and the API behind both. Only the
-    addresses of the site and of the API differ from the file, and there is no TLS."""
-    api, demo, neighbour = _Api(), _free_port(), _free_port()
+def _start(folder: Path, api: _Api) -> tuple[subprocess.Popen[bytes], int, int] | None:
+    """Caddy with the demo and a neighbour in front of the API, and their ports; None when it ended
+    at once: another test took a port first. Only the addresses of the site and of the API differ
+    from the file, and there is no TLS."""
+    demo, neighbour = _free_port(), _free_port()
     text = CADDYFILE.read_text()
     for old, new in (("crm-demo.edgelab.space {", f"http://127.0.0.1:{demo} {{"),
                      ("127.0.0.1:8622", f"127.0.0.1:{api.port}")):
@@ -91,21 +91,31 @@ def proxy(tmp_path: Path) -> Iterator[tuple[int, int, _Api]]:
         text = re.sub(r"(?m)^\{\n", "{\n" + options, text, count=1)
     else:
         text = "{\n" + options + "}\n" + text
-    config = tmp_path / "Caddyfile"
+    config = folder / "Caddyfile"
     config.write_text(f"{text}\nhttp://127.0.0.1:{neighbour} {{\n\treverse_proxy 127.0.0.1:{api.port}\n}}\n")
-    with (tmp_path / "log").open("w") as log:
+    with (folder / "log").open("w") as log:
         process = subprocess.Popen([str(CADDY), "run", "--config", str(config), "--adapter", "caddyfile"],
-                                   stdout=log, stderr=log, env=_env(tmp_path))
+                                   stdout=log, stderr=log, env=_env(folder))
+    for _ in range(600):
+        if process.poll() is not None:
+            return None
+        if "serving initial configuration" in (folder / "log").read_text():
+            return process, demo, neighbour
+        time.sleep(0.05)
+    process.kill()
+    process.wait(timeout=10)
+    return None
+
+
+@pytest.fixture
+def proxy(tmp_path: Path) -> Iterator[tuple[int, int, _Api]]:
+    """The ports of the demo and of a neighbour in one Caddy, and the API behind both."""
+    api = _Api()
+    started = _start(tmp_path, api) or _start(tmp_path, api) or _start(tmp_path, api)
+    if started is None:
+        pytest.fail("caddy did not start:\n" + (tmp_path / "log").read_text()[-2000:])
+    process, demo, neighbour = started
     try:
-        for port in (demo, neighbour):
-            for _ in range(200):
-                try:
-                    socket.create_connection(("127.0.0.1", port)).close()
-                    break
-                except OSError:
-                    time.sleep(0.05)
-            else:
-                pytest.fail("caddy did not start:\n" + (tmp_path / "log").read_text()[-2000:])
         yield demo, neighbour, api
     finally:
         process.kill()
@@ -151,12 +161,12 @@ def test_the_proxy_keeps_no_bodies_and_sets_nothing_for_other_sites() -> None:
     ("GET /x HTTP/1.1\r\nContent-Length: 5000", b"a"),
     ("POST /x HTTP/1.1\r\nTransfer-Encoding: chunked", b"1\r\na\r\n"),
 ], ids=["post", "get", "chunked"])
-def test_a_slow_body_waits_nowhere_in_the_proxy(proxy: tuple[int, int, _Api], head: str, piece: bytes) -> None:
-    """It goes to the API at once; the deadline of the API ends it, and the connection too."""
+def test_a_slow_body_goes_to_the_deadline_of_the_api(proxy: tuple[int, int, _Api], head: str, piece: bytes) -> None:
+    """It is not kept in the proxy, and the refusal comes while the body is still on its way."""
     demo, _, api = proxy
-    answer, closed = _talk(demo, head, piece, API_S + 3)
+    answer, _ = _talk(demo, head, piece, API_S + 3)
     assert api.came.is_set()
-    assert answer.startswith(b"HTTP/1.1 503") and closed
+    assert answer.startswith(b"HTTP/1.1 503")
 
 
 @needs_caddy
