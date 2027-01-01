@@ -2,7 +2,9 @@
 
 - Every key is pruned against its own window.
 - The number of keys is capped. When the table is full of live keys, a new key counts
-  as limited (fail closed) instead of being tracked or let through.
+  as limited (fail closed) instead of being tracked or let through. The public demo
+  drops the oldest key instead: there is nothing to guess, and a flood of addresses
+  must not shut other visitors out.
 - ``PUBLIC_RL_ENABLED=false`` is the emergency switch that turns the limits off, except
   buckets opened with ``mandatory=True``: authentication stays limited.
 
@@ -65,6 +67,7 @@ class Limiter:
         self.lock = threading.Lock()
         self.last_sweep = 0.0
         self._max_keys = max_keys
+        self.evict_oldest = False
 
     def _cap(self) -> int:
         return _MAX_KEYS if self._max_keys is None else self._max_keys
@@ -88,6 +91,11 @@ class Limiter:
             return True
         if (now - self.last_sweep) >= _SWEEP_INTERVAL_SECONDS:
             self._sweep_locked(now, keep)
+        while self.evict_oldest and len(self.hits) + new > self._cap():
+            oldest = next((key for key in self.hits if key not in keep), None)
+            if oldest is None:
+                break
+            del self.hits[oldest]
         return len(self.hits) + new <= self._cap()
 
     def rate_limited(self, key: str, limit: int, window: float = 60.0, *,
@@ -238,6 +246,22 @@ def parse_trusted_proxies(raw: str) -> tuple[_Net, ...]:
 
 
 _trusted_proxies: tuple[_Net, ...] = parse_trusted_proxies(os.getenv("TRUSTED_PROXY_IPS", ""))
+_group_ipv6 = False
+
+
+def configure_public_demo(on: bool) -> None:
+    """The limits of the public demo: one IPv6 /64 is one client (a visitor holds all of
+    it), and a full table forgets its oldest key instead of refusing new ones."""
+    global _group_ipv6
+    _group_ipv6 = on
+    _default.evict_oldest = on
+
+
+def _client_of(address: str) -> str:
+    parsed = _parse_addr(address) if _group_ipv6 else None
+    if isinstance(parsed, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
+    return address
 
 
 def configure_trusted_proxies(raw: str) -> None:
@@ -315,9 +339,9 @@ def client_ip(request: Request) -> str:
     """
     peer = request.client.host if request.client else None
     if _trusted_proxies:
-        return resolve_client_ip(peer, request.headers.get("x-forwarded-for"),
-                                 _trusted_proxies, missing="?")
-    return peer or "?"
+        return _client_of(resolve_client_ip(peer, request.headers.get("x-forwarded-for"),
+                                            _trusted_proxies, missing="?"))
+    return _client_of(peer or "?")
 
 
 def key_count() -> int:

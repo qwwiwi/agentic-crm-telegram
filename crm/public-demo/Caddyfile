@@ -1,0 +1,9 @@
+# Add this block to the Caddyfile of the server. Caddy gets the certificate by itself and
+# writes the address of the visitor into X-Forwarded-For, dropping what the visitor sent.
+crm-demo.edgelab.space {
+	# The demo only reads: no request needs a big body.
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:8622
+}

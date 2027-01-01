@@ -11,7 +11,7 @@ from fastapi import FastAPI
 
 from app import (crm_agents, crm_api, crm_contacts, crm_dm_archive, crm_forms, crm_intake,
                  crm_payment_links, crm_people_api, crm_people_linker, crm_write, http_pool,
-                 pgrest, ui)
+                 pgrest, public_demo, ui)
 from app.config import settings
 from app.errors import register_error_handlers
 
@@ -37,6 +37,9 @@ logging.getLogger("uvicorn.access").addFilter(_AccessLogFilter())
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Run the people linker while the API is up; close the pools on shutdown."""
+    if settings.public_demo:
+        # Before anything else reads or writes: a refusal stops the start.
+        await asyncio.to_thread(public_demo.require_demo_data, settings.database_url)
     linker = asyncio.create_task(crm_people_linker.linker_loop())
     try:
         yield
@@ -48,6 +51,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await http_pool.aclose_all()
         pgrest.close_shared()
 
+
+if settings.public_demo:
+    public_demo.prepare(settings)
 
 # No public docs: the /crm/v1 document is served to a key at /crm/v1/openapi.json.
 app = FastAPI(title="CRM API", docs_url=None, redoc_url=None, openapi_url=None,
@@ -74,3 +80,5 @@ app.include_router(crm_contacts.router)
 # LAST of /crm/v1: its catch-all 404 would shadow the routes above.
 app.include_router(crm_api.router)
 ui.install(app, settings)
+if settings.public_demo:
+    public_demo.install(app, settings)

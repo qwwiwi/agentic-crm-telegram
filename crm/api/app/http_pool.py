@@ -68,7 +68,8 @@ def _new_client(timeout: float,
     """Construct a pool client (factored out so tests can inject a transport)."""
     if transport is None and not settings.postgrest_url:
         transport = pgrest.PgRestTransport(
-            pgrest.shared(settings.database_url, size=settings.database_pool))
+            pgrest.shared(settings.database_url, size=settings.database_pool,
+                          read_only=settings.public_demo))
     return httpx.AsyncClient(
         timeout=timeout, limits=_LIMITS, cookies=_no_cookie_jar(), transport=transport,
     )

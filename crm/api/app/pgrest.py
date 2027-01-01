@@ -162,10 +162,11 @@ def _argument(value: Any, kind: str) -> sql.Composable:
 class PgRest:
     """The request handler over a connection pool (blocking: called from threads)."""
 
-    def __init__(self, dsn: str, *, size: int = 10) -> None:
+    def __init__(self, dsn: str, *, size: int = 10, read_only: bool = False) -> None:
         self._pool = ConnectionPool(
             dsn, min_size=1, max_size=size, open=False, timeout=15.0,
-            kwargs={"options": f"-c timezone=UTC -c statement_timeout={_STATEMENT_TIMEOUT_MS}"})
+            kwargs={"options": f"-c timezone=UTC -c statement_timeout={_STATEMENT_TIMEOUT_MS}"
+                    + (" -c default_transaction_read_only=on" if read_only else "")})
         self._lock = threading.Lock()
         self._opened = False
         self._functions: dict[str, list[_Function]] = {}
@@ -319,12 +320,12 @@ _shared: PgRest | None = None
 _shared_lock = threading.Lock()
 
 
-def shared(dsn: str, *, size: int = 10) -> PgRest:
+def shared(dsn: str, *, size: int = 10, read_only: bool = False) -> PgRest:
     """The one handler (one pool) of this process."""
     global _shared
     with _shared_lock:
         if _shared is None:
-            _shared = PgRest(dsn, size=size)
+            _shared = PgRest(dsn, size=size, read_only=read_only)
         return _shared
 
 

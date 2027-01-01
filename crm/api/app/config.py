@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     ui_password: str = Field(default="", alias="CRM_UI_PASSWORD")
     ui_key: str = Field(default="", alias="CRM_UI_KEY")
 
+    # The public read-only demo (app.public_demo): the screen without a password and one
+    # published crm:read key. Starts only on the demo seed. Never for a real CRM.
+    public_demo: bool = Field(default=False, alias="CRM_PUBLIC_DEMO")
+    public_demo_key: str = Field(default="", alias="CRM_PUBLIC_DEMO_KEY")
+    public_demo_url: str = Field(default="", alias="CRM_PUBLIC_DEMO_URL")
+    public_demo_dir: str = Field(default="", alias="CRM_PUBLIC_DEMO_DIR")
+
     @field_validator("trusted_proxy_ips")
     @classmethod
     def _check_trusted_proxy_ips(cls, value: str) -> str:
@@ -67,3 +74,4 @@ class Settings(BaseSettings):
 
 settings = Settings()
 ratelimit.configure_trusted_proxies(settings.trusted_proxy_ips)
+ratelimit.configure_public_demo(settings.public_demo)

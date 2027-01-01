@@ -1,0 +1,91 @@
+# The public read-only demo on invented people (README.md beside this file). NOT for a real CRM.
+# Settings: .env in this folder (.env.example). The API listens on 127.0.0.1:8622 only, put an
+# HTTPS proxy in front (Caddyfile). The database lives in memory: every start seeds it again.
+name: crm-demo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${CRM_DEMO_DB_PASSWORD:?set CRM_DEMO_DB_PASSWORD in .env}
+    # Small on purpose: everything, the data included, counts against the memory limit.
+    command:
+      - postgres
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - min_wal_size=32MB
+      - -c
+      - max_wal_size=48MB
+      - -c
+      - temp_file_limit=16MB
+      - -c
+      - fsync=off
+    tmpfs:
+      - /var/lib/postgresql/data:size=160m
+    volumes:
+      - ../db:/db:ro
+      # Runs on an empty data folder, which here is every start: schema and invented people.
+      - ./db-init.sh:/docker-entrypoint-initdb.d/10-crm-demo.sh:ro
+    healthcheck:
+      # Over TCP: while the init scripts run the server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm -d crm"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *logging
+
+  api:
+    image: crm-demo-api
+    build:
+      context: ..
+      dockerfile: public-demo/Dockerfile
+    environment:
+      CRM_DATABASE_URL: postgresql://crm:${CRM_DEMO_DB_PASSWORD}@db:5432/crm
+      CRM_DATABASE_POOL: "5"
+      CRM_PUBLIC_DEMO: "true"
+      CRM_PUBLIC_DEMO_KEY: ${CRM_PUBLIC_DEMO_KEY:?set CRM_PUBLIC_DEMO_KEY in .env}
+      CRM_PUBLIC_DEMO_URL: ${CRM_DEMO_URL:-https://crm-demo.edgelab.space}
+      CRM_PUBLIC_DEMO_DIR: /srv/demo
+      CRM_UI_DIR: /srv/ui
+      FOUNDER_TG_ID: "900000001"
+      # The proxy of this host reaches the container from the gateway of its network.
+      # X-Forwarded-For is believed from that address only.
+      TRUSTED_PROXY_IPS: ${CRM_DEMO_GATEWAY:-10.86.22.1}
+    ports:
+      - "127.0.0.1:8622:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 300m
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  default:
+    ipam:
+      config:
+        # Change both in .env when this range is taken on the server.
+        - subnet: ${CRM_DEMO_SUBNET:-10.86.22.0/24}
+          gateway: ${CRM_DEMO_GATEWAY:-10.86.22.1}

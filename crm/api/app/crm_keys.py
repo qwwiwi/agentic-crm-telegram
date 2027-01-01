@@ -253,7 +253,9 @@ async def require_any_key(request: Request, authorization: str,
     legacy (switchable) limits and answers stay as they were.
     """
     # The same bucket and answer as app.crm_http._guard(request, "crm", …).
-    if ratelimit.rate_limited(f"crm:{ratelimit.client_ip(request)}", IP_RL):
+    # The public demo publishes its key: there the limits never switch off.
+    public = settings.public_demo
+    if ratelimit.rate_limited(f"crm:{ratelimit.client_ip(request)}", IP_RL, mandatory=public):
         raise AppError(429, "RATE_LIMITED", "too many requests")
     if mandatory_scopes and ratelimit.rate_limited(
             f"crmagent:ip:{ratelimit.client_ip(request)}", IP_RL, mandatory=True):
@@ -264,7 +266,9 @@ async def require_any_key(request: Request, authorization: str,
         raise AppError(401, code, "a valid Bearer key is required",
                        headers={**_NO_STORE, "WWW-Authenticate": "Bearer"})
     request.state.crm_key = matched.name
-    if ratelimit.rate_limited(f"crmkey:{matched.name}", KEY_RL):
+    # Everybody holds the one key of the demo: its limit is counted per visitor.
+    visitor = f":{ratelimit.client_ip(request)}" if public else ""
+    if ratelimit.rate_limited(f"crmkey:{matched.name}{visitor}", KEY_RL, mandatory=public):
         raise AppError(429, "RATE_LIMITED", "too many requests",
                        headers={**_NO_STORE, "Retry-After": "60"})
     legacy_scopes = tuple(s for s in scopes if s not in mandatory_scopes)

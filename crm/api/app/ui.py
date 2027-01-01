@@ -12,6 +12,7 @@ changed by agents through the API, each with its own key. Every answer is ``no-s
 
 The screen is on only when CRM_UI_DIR, CRM_UI_PASSWORD and CRM_UI_KEY are all set. The password is
 the simplest honest gate for one owner: put HTTPS in front before opening it to a network.
+The one exception is the public demo on invented people (``app.public_demo``): it has no password.
 """
 
 from __future__ import annotations
@@ -100,7 +101,9 @@ def _sign(expires: int, conf: Settings) -> str:
 
 
 def _signed_in(request: Request) -> bool:
-    """A cookie of ours that has not expired."""
+    """A cookie of ours that has not expired, or anybody in the public demo."""
+    if settings.public_demo:
+        return True
     expires, _, sign = request.cookies.get(COOKIE, "").partition(".")
     if not re.fullmatch(r"[0-9]{1,12}", expires) or int(expires) <= time.time():
         return False
@@ -113,13 +116,16 @@ router = APIRouter(prefix="/api/v1", include_in_schema=False)
 @router.get("/session")
 async def session(request: Request) -> JSONResponse:
     """Whether this browser is signed in: the page asks before its first read."""
-    return JSONResponse({"signed_in": _signed_in(request)}, headers=NO_STORE)
+    demo = {"public_demo": True} if settings.public_demo else {}
+    return JSONResponse({"signed_in": _signed_in(request), **demo}, headers=NO_STORE)
 
 
 @router.post("/session")
 async def login(body: Login, request: Request) -> Response:
     """Check the password and open a session: 10 tries per address and 50 from all
     addresses together in 10 minutes."""
+    if settings.public_demo:
+        raise HTTPException(404, "not found", headers=NO_STORE)
     # The shared key first: a try it refuses creates no per-address entry.
     if ratelimit.hit_all((("ui-login-all", LOGIN_LIMIT_ALL),
                           (f"ui-login:{ratelimit.client_ip(request)}", LOGIN_LIMIT)),
@@ -162,7 +168,10 @@ async def crm(path: str, request: Request) -> Response:
     if route is None:
         raise HTTPException(404, "not found", headers=NO_STORE)
     params = _params(route, request)
-    transport = httpx.ASGITransport(app=request.app, raise_app_exceptions=False)
+    # In the public demo every visitor reads with the same key: the limits of the API have
+    # to see who asks, not one local client for all of them.
+    client = (ratelimit.client_ip(request), 0) if settings.public_demo else ("127.0.0.1", 123)
+    transport = httpx.ASGITransport(app=request.app, raise_app_exceptions=False, client=client)
     async with httpx.AsyncClient(transport=transport, base_url="http://crm.internal") as api:
         got = await api.get(f"/crm/v1/{path}", params=params,
                             headers={"Authorization": f"Bearer {settings.ui_key}"})
@@ -178,7 +187,7 @@ async def crm(path: str, request: Request) -> Response:
 def install(app: FastAPI, conf: Settings) -> bool:
     """Mount the screen when it is configured; False when it stays off."""
     folder = Path(conf.ui_dir) if conf.ui_dir else None
-    if folder is None or not conf.ui_password or not conf.ui_key:
+    if folder is None or not (conf.ui_password or conf.public_demo) or not conf.ui_key:
         log.info("ui: off (CRM_UI_DIR, CRM_UI_PASSWORD and CRM_UI_KEY are not all set)")
         return False
     app.include_router(router)

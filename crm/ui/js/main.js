@@ -69,6 +69,11 @@ demoButton.addEventListener('click', () => {
 globalThis.addEventListener('hashchange', () => { if (!actions.hidden) showCrm(); });
 setDemoMode(loadDemo());
 syncDemo();
-const signedIn = await fetch('/api/v1/session', { credentials: 'same-origin' })
-  .then(answer => answer.json()).then(answer => answer.signed_in === true).catch(() => false);
-if (signedIn) showCrm(); else showLogin();
+const opened = await fetch('/api/v1/session', { credentials: 'same-origin' })
+  .then(answer => answer.json()).catch(() => ({}));
+// The public demo (the server says so): no password, no logout, a note that the people are invented.
+if (opened.public_demo === true) {
+  document.getElementById('demo-note').hidden = false;
+  document.getElementById('logout').hidden = true;
+}
+if (opened.signed_in === true) showCrm(); else showLogin();

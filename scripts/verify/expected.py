@@ -83,6 +83,11 @@ ROUTES: tuple[tuple[str, str, str | tuple[str, ...] | frozenset[str]], ...] = (
     *((method, path, NOWHERE) for path in ("/crm/v1", "/crm/v1/{rest:path}") for method in _ANY),
 )
 
+# Routes that exist only in the public demo (CRM_PUBLIC_DEMO), open to anybody, no people in
+# them. The stage runs with the demo off and does not see them: crm/api/tests/test_public_demo.py.
+PUBLIC_DEMO_ROUTES: tuple[tuple[str, str], ...] = tuple(
+    (method, path) for path in ("/agent", "/agent/", "/agent.md", "/llms.txt") for method in ("GET", "HEAD"))
+
 # The keys of the stage: name -> rights. Names of agents never get crm:founder.
 KEYS = {
     "reader": (READ,),
